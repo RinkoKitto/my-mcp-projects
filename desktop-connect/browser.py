@@ -446,8 +446,17 @@ class PlaywrightEdgeBackend:
                     if is_payment_text(label) or (href and is_payment_url(href)):
                         raise Denied(PAYMENT_BLOCK_MSG)
                     loc = page.locator(f'[data-dc-id="{el_id}"]').first
-                    loc.scroll_into_view_if_needed(timeout=4000)
-                    loc.click(timeout=6000)
+                    try:
+                        loc.scroll_into_view_if_needed(timeout=2500)
+                    except Exception:
+                        pass
+                    try:
+                        loc.click(timeout=4000)
+                    except Exception:
+                        try:
+                            loc.click(timeout=3000, force=True)
+                        except Exception:
+                            raise Denied(f"第 {idx} 步点击 [{el_id}] 失败（可能被登录/广告弹窗遮挡或页面已刷新，可先按 Escape 关弹窗或用 browser_read 刷新编号）。")
                     try:
                         page.wait_for_load_state("domcontentloaded", timeout=4000)
                     except Exception:
@@ -474,10 +483,29 @@ class PlaywrightEdgeBackend:
                     if is_payment_text(str(meta.get("label") or "")):
                         raise Denied(PAYMENT_BLOCK_MSG)
                     loc = page.locator(f'[data-dc-id="{el_id}"]').first
-                    loc.scroll_into_view_if_needed(timeout=4000)
-                    loc.fill(text, timeout=6000)
+                    try:
+                        loc.scroll_into_view_if_needed(timeout=2500)
+                    except Exception:
+                        pass
+                    typed = False
+                    try:
+                        loc.fill(text, timeout=3000)
+                        typed = True
+                    except Exception:
+                        try:
+                            loc.click(timeout=3000, force=True)
+                            page.wait_for_timeout(150)
+                            page.keyboard.insert_text(text)
+                            typed = True
+                        except Exception:
+                            typed = False
+                    if not typed:
+                        raise Denied(f"第 {idx} 步向 [{el_id}] 输入失败（目标可能不是可编辑输入框或被弹窗遮挡，可先 browser_read 确认输入框编号或按 Escape 关弹窗）。")
                     if submit:
-                        loc.press("Enter")
+                        try:
+                            page.keyboard.press("Enter")
+                        except Exception:
+                            pass
                         try:
                             page.wait_for_load_state("domcontentloaded", timeout=4000)
                         except Exception:

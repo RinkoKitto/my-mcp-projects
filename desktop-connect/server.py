@@ -162,7 +162,7 @@ class Service:
 
         @api.tool(annotations=local_change)
         async def mouse_act(steps: list[dict[str, Any]], monitor: int | None = None) -> CallToolResult:
-            """平滑移动并操作电脑鼠标（单次支持 1-5 步）。使用 0~1000 归一化坐标（左上角 0,0，右下角 1000,1000）。支持：{"action":"move","x":500,"y":500}、{"action":"click","x":500,"y":500,"button":"left"|"right","clicks":1|2}、{"action":"scroll","x":500,"y":500,"direction":"down"|"up","amount":3}、{"action":"wait","ms":400}。用户按空格或 Esc 键可急停（返回 interrupted_by_user=true）；自动避开支付/微信/QQ/终端/系统设置窗口。"""
+            """平滑移动并操作电脑鼠标与输入（单次支持 1-5 步）。使用 0~1000 归一化坐标（左上角 0,0，右下角 1000,1000）。支持：{"action":"move","x":500,"y":500}、{"action":"click","x":500,"y":500,"button":"left"|"right","clicks":1|2}、{"action":"scroll","x":500,"y":500,"direction":"down"|"up","amount":3}、{"action":"type","text":"中英文内容","enter":false}、{"action":"wait","ms":400}。用户按空格或 Esc 键可急停（返回 interrupted_by_user=true）；自动避开支付/微信/QQ/终端/系统设置窗口。"""
             target_mon = self.desktop.monitor if monitor is None else monitor
             return await asyncio.to_thread(self.generic_call, "mouse_act", lambda: self.mouse.act(steps, target_mon), "鼠标操作失败。")
 

@@ -17,6 +17,7 @@ class FakeMouseBackend:
         self.pos = (500, 500)
         self.clicked = []
         self.scrolled = []
+        self.typed = []
         self.under = ("paint.exe", "画画软件 - 未命名")
         self.stop_key = None
 
@@ -46,6 +47,12 @@ class FakeMouseBackend:
 
     def scroll(self, x, y, direction="down", amount=3):
         self.scrolled.append((x, y, direction, amount))
+
+    def foreground_window(self):
+        return self.under
+
+    def type_text(self, text, enter=False):
+        self.typed.append((text, enter))
 
 
 class FakeCustomAppBackend:
@@ -97,16 +104,20 @@ class MouseAndCustomAppsTests(unittest.TestCase):
         agent.permit(True)
         res = agent.act([
             {"action": "click", "x": 500, "y": 500, "button": "left", "clicks": 1},
+            {"action": "type", "text": "你好 Simon", "enter": True},
             {"action": "scroll", "x": 500, "y": 500, "direction": "down", "amount": 3},
         ])
         self.assertEqual(res["status"], "completed")
         self.assertEqual(backend.clicked, [(1720, 720, "left", 1)])
+        self.assertEqual(backend.typed, [("你好 Simon", True)])
         self.assertEqual(backend.scrolled, [(1720, 720, "down", 3)])
 
-        # Sensitive window under cursor blocks click
+        # Sensitive window under cursor blocks click & foreground type
         backend.under = ("WeChat.exe", "微信")
         with self.assertRaisesRegex(mouse.Denied, "受保护窗口"):
             agent.act([{"action": "click", "x": 500, "y": 500}])
+        with self.assertRaisesRegex(mouse.Denied, "受保护窗口"):
+            agent.act([{"action": "type", "text": "hello"}])
         backend.under = ("paint.exe", "画画软件")
 
         # User pressing Space interrupts cleanly and returns structured notification

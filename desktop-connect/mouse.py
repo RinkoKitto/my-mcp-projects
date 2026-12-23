@@ -153,6 +153,55 @@ class WindowsMouseBackend:
         delta = -120 * amount if direction == "down" else 120 * amount
         win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, int(delta), 0)
 
+    def foreground_window(self) -> tuple[str, str]:
+        hwnd = win32gui.GetForegroundWindow()
+        if not hwnd:
+            return "", ""
+        title = win32gui.GetWindowText(hwnd) or ""
+        try:
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            proc = psutil.Process(pid).name() if pid else ""
+        except Exception:
+            proc = ""
+        return proc, title
+
+    def type_text(self, text: str, enter: bool = False) -> None:
+        # Use native Win32 SendInput KEYEVENTF_UNICODE (supports Chinese & English, no clipboard)
+        INPUT_KEYBOARD = 1
+        KEYEVENTF_UNICODE = 0x0004
+        KEYEVENTF_KEYUP = 0x0002
+
+        class KEYBDINPUT(ct.Structure):
+            _fields_ = [
+                ("wVk", ct.c_ushort),
+                ("wScan", ct.c_ushort),
+                ("dwFlags", ct.c_ulong),
+                ("time", ct.c_ulong),
+                ("dwExtraInfo", ct.POINTER(ct.c_ulong)),
+            ]
+
+        class _INPUTunion(ct.Union):
+            _fields_ = [("ki", KEYBDINPUT), ("pad", ct.c_ubyte * 32)]
+
+        class INPUT(ct.Structure):
+            _fields_ = [("type", ct.c_ulong), ("union", _INPUTunion)]
+
+        events = []
+        for ch in text:
+            code = ord(ch)
+            for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+                inp = INPUT(type=INPUT_KEYBOARD)
+                inp.union.ki = KEYBDINPUT(0, code, flags, 0, None)
+                events.append(inp)
+        if enter:
+            for flags in (0, KEYEVENTF_KEYUP):
+                inp = INPUT(type=INPUT_KEYBOARD)
+                inp.union.ki = KEYBDINPUT(win32con.VK_RETURN, 0, flags, 0, None)
+                events.append(inp)
+        if events:
+            arr = (INPUT * len(events))(*events)
+            ct.windll.user32.SendInput(len(events), arr, ct.sizeof(INPUT))
+
 
 class MouseAgent:
     """Session-authorized controlled mouse agent with safety guardrails."""
@@ -227,8 +276,20 @@ class MouseAgent:
                             time.sleep(0.03)
                         executed.append(f"等待 {ms}ms")
                         continue
+                    if kind == "type":
+                        text = str(step.get("text") or "")
+                        if not text or len(text) > 200:
+                            raise Denied("桌面单次输入文本须为 1~200 字。")
+                        proc, title = self.backend.foreground_window()
+                        reason = is_sensitive_window(proc, title)
+                        if reason:
+                            raise Denied(reason)
+                        enter = bool(step.get("enter", False))
+                        self.backend.type_text(text, enter=enter)
+                        executed.append(f"输入文本({len(text)}字)" + (" 并回车" if enter else ""))
+                        continue
                     if kind not in ("move", "click", "scroll"):
-                        raise Denied(f"第 {idx} 步不支持动作 {kind}，仅支持 move/click/scroll/wait。")
+                        raise Denied(f"第 {idx} 步不支持动作 {kind}，仅支持 move/click/scroll/type/wait。")
                     if "x" not in step or "y" not in step:
                         raise Denied(f"第 {idx} 步缺少归一化坐标 x、y（范围 0~1000）。")
                     sx, sy = norm_to_screen(box, step["x"], step["y"])
