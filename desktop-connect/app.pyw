@@ -88,7 +88,7 @@ def show(i):
     for j,p in enumerate(pages):
         nav[j].configure(bg="#205762" if i==j else NAV,fg="#7df4d2" if i==j else "#dae9ed")
         if j==i: p.tkraise()
-for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器","软件协助"]):
+for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器","软件协助","自主浏览"]):
     p=tk.Frame(main,bg=BG)
     p.grid(row=0,column=0,sticky="nsew")
     pages.append(p)
@@ -208,7 +208,9 @@ def pause():
         var.set(False)
         if svc: svc.apps.set_app(alias,False)
     if svc: svc.apps.cancel_all("全部授权已暂停。")
-    msg.set("截图、窗口读取、Edge 和软件协助已暂停。")
+    browser_enabled.set(False)
+    if svc: svc.browser.cancel_all()
+    msg.set("截图、窗口读取、Edge、软件协助和自主浏览已暂停。")
 def apply_capture():
     cfg["monitor"]=int(display.get().split()[0])
     cfg["quality"]=QUAL[quality.get()]
@@ -379,6 +381,27 @@ def ask_edge(owner,req):
         else: box.after(250,check_pending)
     check_pending()
 
+browser_enabled=tk.BooleanVar()
+def grant_browser():
+    if svc: svc.browser.permit(browser_enabled.get())
+    msg.set("自主浏览已开启：独立隔离窗口运行，付款/资金/密码操作自动拦截。" if browser_enabled.get() else "已关闭自主浏览授权。")
+def close_browser_now():
+    if svc:
+        try: svc.browser.backend.close()
+        except Exception: pass
+    msg.set("已关闭独立浏览器窗口。")
+a=card(pages[6])
+label(a,"独立隔离浏览器（连续浏览）",12,INK,True)
+checks.append(toggle(a,"本次允许 Simon 使用独立浏览器连续搜索、点击与翻页（免逐次弹窗）",browser_enabled,grant_browser))
+label(a,"使用独立隔离配置启动可见 Edge 窗口，不共享你日常浏览器的登录态、Cookie 和保存密码。",9,SUB)
+label(a,"内置硬安全护栏：自动拦截银行/支付网站、付款/下单/充值/转账按钮，以及密码/验证码/卡号输入框。",9,GREEN)
+button(row(a),"关闭当前独立浏览器",close_browser_now)
+b=card(pages[6])
+label(b,"为什么适合糯叽机（单轮 3 次工具上限）",11,INK,True)
+label(b,"• 每次搜索/打开/操作都会直接返回页面正文和可点击元素编号，无需反复截图。",9,SUB)
+label(b,"• browser_act 支持 1 次工具调用连续执行最多 5 个点击/输入/滚动动作。",9,SUB)
+label(b,"• 随时可在托盘或首页点「暂停全部授权」立即中止，停止服务会自动关闭浏览器。",9,SUB)
+
 apps_enabled=tk.BooleanVar()
 app_flags={"calculator":tk.BooleanVar(),"notepad":tk.BooleanVar()}
 def grant_apps():
@@ -423,6 +446,27 @@ def ask_app(owner,req):
         if req.done.is_set(): box.destroy()
         else: box.after(250,check_pending)
     check_pending()
+
+browser_enabled=tk.BooleanVar()
+def grant_browser():
+    if svc: svc.browser.permit(browser_enabled.get())
+    msg.set("自主浏览已开启：独立隔离窗口运行，付款/资金/密码操作自动拦截。" if browser_enabled.get() else "已关闭自主浏览授权。")
+def close_browser_now():
+    if svc:
+        try: svc.browser.backend.close()
+        except Exception: pass
+    msg.set("已关闭独立浏览器窗口。")
+a=card(pages[6])
+label(a,"独立隔离浏览器（连续浏览）",12,INK,True)
+checks.append(toggle(a,"本次允许 Simon 使用独立浏览器连续搜索、点击与翻页（免逐次弹窗）",browser_enabled,grant_browser))
+label(a,"使用独立隔离配置启动可见 Edge 窗口，不共享你日常浏览器的登录态、Cookie 和保存密码。",9,SUB)
+label(a,"内置硬安全护栏：自动拦截银行/支付网站、付款/下单/充值/转账按钮，以及密码/验证码/卡号输入框。",9,GREEN)
+button(row(a),"关闭当前独立浏览器",close_browser_now)
+b=card(pages[6])
+label(b,"为什么适合糯叽机（单轮 3 次工具上限）",11,INK,True)
+label(b,"• 每次搜索/打开/操作都会直接返回页面正文和可点击元素编号，无需反复截图。",9,SUB)
+label(b,"• browser_act 支持 1 次工具调用连续执行最多 5 个点击/输入/滚动动作。",9,SUB)
+label(b,"• 随时可在托盘或首页点「暂停全部授权」立即中止，停止服务会自动关闭浏览器。",9,SUB)
 
 def start():
     global svc,seen
@@ -525,7 +569,7 @@ Thread(target=run_tray,daemon=True).start()
 if smoke:
     def validate():
         try:
-            for i in range(6):
+            for i in range(7):
                 show(i)
                 root.update_idletasks()
             assert tray.visible
@@ -542,10 +586,12 @@ if smoke:
             import httpx
             with httpx.Client(trust_env=False) as h:
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":1,"method":"tools/list"})
-                assert len(r.json()["result"]["tools"])==10
+                assert len(r.json()["result"]["tools"])==15
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_desktop_screenshot","arguments":{}}})
                 assert r.json()["result"]["isError"]
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"open_allowed_app","arguments":{"app":"calculator"}}})
+                assert r.json()["result"]["isError"]
+                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browser_search","arguments":{"query":"test"}}})
                 assert r.json()["result"]["isError"]
             stop()
             Path("smoke.txt").write_text(f"PASS {root.winfo_reqwidth()}x{root.winfo_reqheight()} {used}",encoding="utf8")

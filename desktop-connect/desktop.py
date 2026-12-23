@@ -14,7 +14,7 @@ import win32gui
 import win32process
 import win32ts
 
-VERSION = "1.2.0-proto"
+VERSION = "1.3.0-proto"
 UNAVAILABLE = "桌面不可访问。请检查锁屏、安全桌面或会话断开状态。"
 
 

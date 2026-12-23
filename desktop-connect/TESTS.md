@@ -33,3 +33,10 @@
   - **空白记事本**：`open_allowed_app` 已提交并观察到窗口启动 → `minimize` / `restore` 均已提交 → `inspect_allowed_window` 已观察成功（48 个脱敏可见控件，未泄露正文）→ `invoke_allowed_control("notepad", "5")` 已观察拒绝。
 - 内存对比（纯服务进程）：懒加载 `pywinauto` 前工作集 **71.0 MiB** / 私有提交 **51.8 MiB**；触发 UIA 读取与点击后工作集 **106.1 MiB（+35.1 MiB）** / 私有提交 **74.8 MiB（+23.0 MiB）**。
 - 尚未验证项：尚未打包 `1.2.0` 独立 EXE 交付物，尚未通过手机糯叽真机联调软件协助与 1.1.0 Edge/视觉功能。
+
+## 1.3.0-proto 独立隔离自主浏览（适配单轮 3 次调用上限 + 防支付硬护栏）
+
+- 修复 `vision.py` 外部 HTTPS 忽略 Windows 系统代理的问题（外网 `trust_env=True`、回环 `trust_env=False`，连接超时 10s / 读取超时 60s），用户实测视觉与 10 个工具均正常。
+- 新增 `browser.py` 与第 7 页「自主浏览」，新增 5 个高效工具（总计 15 个工具）：`browser_search`、`browser_open`、`browser_act`（单次合并 1-5 个 click/type/scroll/back/forward/wait 动作）、`browser_read`、`browser_close`。
+- 全量 36 项自动测试通过（`test_dc`、`test_release`、`test_110`、`test_apps`、`test_browser`，1.40s），覆盖支付/银行域名与路径拦截、付款/下单/充值按钮拦截、密码/验证码/卡号输入拦截、批量动作上限、锁屏与默认拒绝。
+- GUI `--self-test` 通过（7 个页面、15 个工具、默认拒绝，工作集 133.2 MiB / 私有提交 99.3 MiB）。

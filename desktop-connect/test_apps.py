@@ -175,11 +175,11 @@ class AppAssistLoopbackMCPTests(unittest.TestCase):
         try:
             headers = {"Authorization": "Bearer " + svc.token}
             with httpx.Client(trust_env=False, timeout=10) as client:
-                # tools/list should expose 10 tools (5 existing + 5 new)
+                # tools/list should expose 15 tools (5 base + 5 app assist + 5 browser)
                 r = client.post(svc.url, headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
                 self.assertEqual(r.status_code, 200)
                 names = {t["name"] for t in r.json()["result"]["tools"]}
-                self.assertEqual(len(names), 10)
+                self.assertEqual(len(names), 15)
                 for expected in (
                     "get_desktop_status",
                     "get_active_window",
