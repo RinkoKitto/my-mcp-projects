@@ -40,3 +40,9 @@
 - 新增 `browser.py` 与第 7 页「自主浏览」，新增 5 个高效工具（总计 15 个工具）：`browser_search`、`browser_open`、`browser_act`（单次合并 1-5 个 click/type/scroll/back/forward/wait 动作）、`browser_read`、`browser_close`。
 - 全量 36 项自动测试通过（`test_dc`、`test_release`、`test_110`、`test_apps`、`test_browser`，1.40s），覆盖支付/银行域名与路径拦截、付款/下单/充值按钮拦截、密码/验证码/卡号输入拦截、批量动作上限、锁屏与默认拒绝。
 - GUI `--self-test` 通过（7 个页面、15 个工具、默认拒绝，工作集 133.2 MiB / 私有提交 99.3 MiB）。
+
+## 1.3.1-proto 桌面创作与记事本写作（移除计算器 & 修复 UI 重复）
+
+- 修复 `app.pyw`「自主浏览」页卡片重复问题，移除计算器工具，将第 6 页改为「记事本与创作」，总工具数精简为 13 个。
+- 34 项自动测试通过（1.19s），覆盖路径穿越/保留名/可执行扩展名拦截、200 KB 体积限制、`.txt` 自动用记事本打开、`.html` 自动用 Edge 打开及回环 MCP `tools/list` 与 `tools/call`。
+- GUI `--self-test` 通过（7 页 `838x573`、13 工具、默认拒绝，工作集 134.5 MiB / 私有提交 99.2 MiB）。

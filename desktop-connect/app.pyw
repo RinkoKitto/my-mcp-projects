@@ -1,4 +1,4 @@
-import ctypes, sys, secrets, tkinter as tk
+import ctypes, os, sys, secrets, tkinter as tk
 from tkinter import ttk, messagebox
 from pathlib import Path
 from io import BytesIO
@@ -8,6 +8,7 @@ import pystray
 import win32event, win32api
 from PIL import Image, ImageTk
 import settings
+from apps import studio_dir
 from server import Service, networks, LOCAL
 from desktop import VERSION, Desktop, monitor_count, Denied
 from vision import endpoint, VisionError
@@ -88,7 +89,7 @@ def show(i):
     for j,p in enumerate(pages):
         nav[j].configure(bg="#205762" if i==j else NAV,fg="#7df4d2" if i==j else "#dae9ed")
         if j==i: p.tkraise()
-for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器","软件协助","自主浏览"]):
+for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器","记事本与创作","自主浏览"]):
     p=tk.Frame(main,bg=BG)
     p.grid(row=0,column=0,sticky="nsew")
     pages.append(p)
@@ -203,14 +204,11 @@ def pause():
         if svc: svc.desktop.permit(k,False)
     edge_enabled.set(False)
     if svc: svc.edge.permit(False)
-    apps_enabled.set(False)
-    for alias,var in app_flags.items():
-        var.set(False)
-        if svc: svc.apps.set_app(alias,False)
-    if svc: svc.apps.cancel_all("全部授权已暂停。")
+    studio_enabled.set(False)
+    if svc: svc.studio.cancel_all()
     browser_enabled.set(False)
     if svc: svc.browser.cancel_all()
-    msg.set("截图、窗口读取、Edge、软件协助和自主浏览已暂停。")
+    msg.set("截图、窗口读取、Edge、记事本创作和自主浏览已暂停。")
 def apply_capture():
     cfg["monitor"]=int(display.get().split()[0])
     cfg["quality"]=QUAL[quality.get()]
@@ -381,71 +379,24 @@ def ask_edge(owner,req):
         else: box.after(250,check_pending)
     check_pending()
 
-browser_enabled=tk.BooleanVar()
-def grant_browser():
-    if svc: svc.browser.permit(browser_enabled.get())
-    msg.set("自主浏览已开启：独立隔离窗口运行，付款/资金/密码操作自动拦截。" if browser_enabled.get() else "已关闭自主浏览授权。")
-def close_browser_now():
-    if svc:
-        try: svc.browser.backend.close()
-        except Exception: pass
-    msg.set("已关闭独立浏览器窗口。")
-a=card(pages[6])
-label(a,"独立隔离浏览器（连续浏览）",12,INK,True)
-checks.append(toggle(a,"本次允许 Simon 使用独立浏览器连续搜索、点击与翻页（免逐次弹窗）",browser_enabled,grant_browser))
-label(a,"使用独立隔离配置启动可见 Edge 窗口，不共享你日常浏览器的登录态、Cookie 和保存密码。",9,SUB)
-label(a,"内置硬安全护栏：自动拦截银行/支付网站、付款/下单/充值/转账按钮，以及密码/验证码/卡号输入框。",9,GREEN)
-button(row(a),"关闭当前独立浏览器",close_browser_now)
-b=card(pages[6])
-label(b,"为什么适合糯叽机（单轮 3 次工具上限）",11,INK,True)
-label(b,"• 每次搜索/打开/操作都会直接返回页面正文和可点击元素编号，无需反复截图。",9,SUB)
-label(b,"• browser_act 支持 1 次工具调用连续执行最多 5 个点击/输入/滚动动作。",9,SUB)
-label(b,"• 随时可在托盘或首页点「暂停全部授权」立即中止，停止服务会自动关闭浏览器。",9,SUB)
-
-apps_enabled=tk.BooleanVar()
-app_flags={"calculator":tk.BooleanVar(),"notepad":tk.BooleanVar()}
-def grant_apps():
-    if svc: svc.apps.permit(apps_enabled.get())
-    msg.set("软件协助已开启（默认每次电脑确认，重启后自动关闭）。" if apps_enabled.get() else "已关闭软件协助授权。")
-def grant_app_item(alias):
-    if svc: svc.apps.set_app(alias,app_flags[alias].get())
-    msg.set("已更新本次允许的软件白名单。")
+studio_enabled=tk.BooleanVar()
+def grant_studio():
+    if svc: svc.studio.permit(studio_enabled.get())
+    msg.set("记事本与创作已开启：文件仅限保存在桌面 Simon-Files 目录。" if studio_enabled.get() else "已关闭记事本与创作授权。")
+def open_studio_folder():
+    try: os.startfile(str(studio_dir()))
+    except Exception: msg.set("无法打开桌面 Simon-Files 文件夹。")
 a=card(pages[5])
-label(a,"受限 Windows 软件协助（原型）",12,INK,True)
-checks.append(toggle(a,"本次允许受限软件协助（独立授权，不跨重启）",apps_enabled,grant_apps))
-label(a,"请先启动 MCP 服务并勾选下方允许的应用。每项实际操作都会在电脑弹窗确认，25 秒后自动拒绝。",9,SUB)
+label(a,"桌面创作与记事本",12,INK,True)
+checks.append(toggle(a,"本次允许 Simon 在桌面 Simon-Files 写笔记/网页，并用记事本或 Edge 展示",studio_enabled,grant_studio))
+label(a,"文件严格限制在「桌面\\Simon-Files」目录内，不会覆盖你桌面上其他文件。",9,SUB)
+label(a,"仅允许 .txt / .md / .html / .css / .js / .json / .svg（单文件 ≤ 200 KB），禁止生成可执行程序或系统脚本。",9,GREEN)
+button(row(a),"打开桌面 Simon-Files 文件夹",open_studio_folder)
 b=card(pages[5])
-label(b,"本次允许的应用白名单",11,INK,True)
-for alias,title in [("calculator","计算器（calculator · 支持启动、窗口切换、控件读取、0-9 单次点击）"),
-                    ("notepad","记事本（notepad · 支持空白启动、窗口切换、控件读取）")]:
-    checks.append(toggle(b,title,app_flags[alias],lambda alias=alias:grant_app_item(alias)))
-label(b,"不支持任意路径/参数、关闭窗口、自由输入、全局键鼠、终端或文件写入。",9,SUB)
-def ask_app(owner,req):
-    if owner is not svc or req.done.is_set(): return
-    box=tk.Toplevel(root)
-    box.title("DesktopConnect · 软件协助确认")
-    box.configure(bg="white",padx=22,pady=18)
-    box.attributes("-topmost",True)
-    label(box,"允许这次软件协助操作？",14,INK,True)
-    label(box,"目标软件",10,GREEN,True)
-    label(box,req.target,11,INK,wraplength=480,justify="left")
-    label(box,"具体动作",10,GREEN,True)
-    label(box,req.action_label,11,INK,wraplength=480,justify="left")
-    label(box,"影响范围",10,GREEN,True)
-    label(box,req.impact,10,SUB,wraplength=480,justify="left")
-    label(box,"默认拒绝。仅同意你本人明确要求的操作，25 秒后自动过期。",9,SUB)
-    def decide(answer):
-        owner.apps.resolve(req,answer)
-        box.destroy()
-    bar=row(box)
-    button(bar,"拒绝",lambda:decide(False))
-    button(bar,"仅允许这一次",lambda:decide(True),True)
-    box.protocol("WM_DELETE_WINDOW",lambda:decide(False))
-    box.bind("<Escape>",lambda e:decide(False))
-    def check_pending():
-        if req.done.is_set(): box.destroy()
-        else: box.after(250,check_pending)
-    check_pending()
+label(b,"可以对 Simon 说",11,INK,True)
+label(b,"帮我在桌面写一个可爱的小网页并用浏览器打开给我看")
+label(b,"用记事本帮我写一段今天的随手记并打开")
+label(b,"看看你之前在桌面 Simon-Files 里写了哪些文件")
 
 browser_enabled=tk.BooleanVar()
 def grant_browser():
@@ -478,7 +429,6 @@ def start():
     try:
         s=Service(host.get(),port=28766 if smoke else 18766,token=cfg["token"])
         s.edge.ask=lambda req:queue.put(("edge",s,req))
-        s.apps.ask=lambda req:queue.put(("app",s,req))
         s.on_capture=lambda:queue.put("captured")
         s.vision=vision_config()
         s.desktop.quality=cfg["quality"]
@@ -526,7 +476,6 @@ def tick():
         task=queue.get()
         if isinstance(task,tuple):
             if task[0]=="edge":ask_edge(task[1],task[2])
-            elif task[0]=="app":ask_app(task[1],task[2])
             elif task[0]=="probe":
                 test_btn.configure(state="normal")
                 msg.set(task[1])
@@ -586,10 +535,10 @@ if smoke:
             import httpx
             with httpx.Client(trust_env=False) as h:
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":1,"method":"tools/list"})
-                assert len(r.json()["result"]["tools"])==15
+                assert len(r.json()["result"]["tools"])==13
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_desktop_screenshot","arguments":{}}})
                 assert r.json()["result"]["isError"]
-                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"open_allowed_app","arguments":{"app":"calculator"}}})
+                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write_desktop_file","arguments":{"filename":"hi.txt","content":"hello"}}})
                 assert r.json()["result"]["isError"]
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browser_search","arguments":{"query":"test"}}})
                 assert r.json()["result"]["isError"]
