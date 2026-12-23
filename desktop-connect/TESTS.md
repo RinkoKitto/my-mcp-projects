@@ -23,3 +23,13 @@
 - 29 项自动测试通过（`test_dc`、`test_release`、`test_110`、`test_apps`，用时 1.08s）。涵盖默认拒绝、独立权限、非法应用/动作/控件拒绝、控件脱敏（过滤隐藏/密码/输入值）、单待确认锁、拒绝/超时/撤权/锁屏/目标窗口变化/停止服务取消，以及真实本机回环 Streamable HTTP MCP 的 `tools/list`（10 个工具）与 `tools/call`。
 - 源码版 GUI `--self-test` 通过：6 个页面、托盘可用、回环 10 个工具、`get_desktop_screenshot` 与 `open_allowed_app` 默认拒绝。工作集 90.0 MiB，私有提交 64.4 MiB（`pywinauto` 采用按需懒加载，未触发真实 UIA 时不增加内存）。
 - 尚未验证项：本次严格按工单仅做模拟与回环测试，**未启动真实记事本/计算器、未安装 `pywinauto`、未打包 EXE、未运行 `verify.py`、未修改原目录或 LC/其他 MCP**。
+
+### 1.2.0-proto 单次真机软件验收（计算器与空白记事本）
+
+- 在独立虚拟环境 `desktop-connect\.venv`（Python 3.14.4）安装并核验 `pywinauto==0.6.9`（BSD-3-Clause）与 `comtypes==1.5.0`（MIT），`pip check` 无冲突。
+- 在用户授权下经本机回环 MCP 对无敏感信息的真实**计算器**与**空白记事本**执行单次全流程验收（完成后清理测试窗口）：
+  - `list_allowed_apps`：已观察成功，仅返回 `calculator`、`notepad` 别名与标签。
+  - **计算器**：`open_allowed_app` 已提交并观察到窗口启动 → `focus_allowed_window(focus)` 已提交 → `inspect_allowed_window` 已观察成功（54 个脱敏可见控件）→ `invoke_allowed_control("5")` 已提交并匹配按钮「五」触发单次点击。
+  - **空白记事本**：`open_allowed_app` 已提交并观察到窗口启动 → `minimize` / `restore` 均已提交 → `inspect_allowed_window` 已观察成功（48 个脱敏可见控件，未泄露正文）→ `invoke_allowed_control("notepad", "5")` 已观察拒绝。
+- 内存对比（纯服务进程）：懒加载 `pywinauto` 前工作集 **71.0 MiB** / 私有提交 **51.8 MiB**；触发 UIA 读取与点击后工作集 **106.1 MiB（+35.1 MiB）** / 私有提交 **74.8 MiB（+23.0 MiB）**。
+- 尚未验证项：尚未打包 `1.2.0` 独立 EXE 交付物，尚未通过手机糯叽真机联调软件协助与 1.1.0 Edge/视觉功能。

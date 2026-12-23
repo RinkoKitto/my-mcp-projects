@@ -7,6 +7,7 @@
 | [jaimenbell/desktop-mcp](https://github.com/jaimenbell/desktop-mcp) | MIT | 本机 stdio，截图落盘后返回路径，并有控制与录屏功能。与手机直连和不落盘需求不匹配，不采用其服务。 |
 | [BoboTiG/python-mss](https://github.com/BoboTiG/python-mss) | MIT | 复用 MSS 10.2.0 的 Windows 显示器枚举、主屏标识与抓帧实现。Pillow 在内存等比缩放和压缩。 |
 | [modelcontextprotocol/python-sdk](https://github.com/modelcontextprotocol/python-sdk) | MIT | 复用官方 mcp 1.30.0 的 FastMCP、Streamable HTTP、CallToolResult、ImageContent 和客户端。采用无状态 JSON 响应，方便手机直连。 |
+| [pywinauto/pywinauto](https://github.com/pywinauto/pywinauto) | BSD-3-Clause | 1.2.0-proto 引入 `pywinauto 0.6.9`（及依赖 `comtypes 1.5.0`，MIT），采用按需懒加载 UIA 后端，仅用于白名单窗口的控件读取与计算器数字键单次点击。 |
 
 前三个项目仅参考公开实现说明，无复制代码。依赖按 requirements.txt 安装。源代码包不包含第三方运行环境。
 
