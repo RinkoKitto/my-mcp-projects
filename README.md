@@ -10,7 +10,7 @@
 | [DesktopConnect · DC](desktop-connect/) | 让手机角色查看电脑屏幕、操作窗口与浏览器、使用受控鼠标和键盘 | Windows x64 | 1.5.0-proto，15 个工具，已完成 P1/P2 安全审计加固 | [源码](desktop-connect/) · [使用说明](desktop-connect/README.md) · [测试](desktop-connect/TESTS.md) · [下一步](docs/handoff/DC-Next.md) |
 | [LoverConnect · LC](lover-connect/) | 在手机本机调用设备能力，按授权获取位置并可选上传 | Android | 1.3.3-timeline，19 个工具，交付基线 | [项目说明](lover-connect/README.md) · [交接记录](docs/handoff/LC-Summary.md) |
 
-[查看跨项目进度和历史版本](PROGRESS.md) · [新项目记录模板](docs/templates/PROJECT.md)
+[查看跨项目进度和历史版本](PROGRESS.md) · [新项目记录模板](docs/templates/PROJECT.md) · [多 MCP 架构与记录规范 (AGENTS.md)](AGENTS.md)
 
 ## 连接时选哪个入口
 
