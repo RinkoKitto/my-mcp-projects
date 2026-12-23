@@ -1,0 +1,10 @@
+from PIL import Image, ImageDraw
+im=Image.new("RGBA",(256,256))
+d=ImageDraw.Draw(im)
+d.rounded_rectangle((3,3,253,253),57,fill="#0a3b42")
+d.rounded_rectangle((44,56,212,178),22,outline="#f3fffb",width=14)
+d.line((128,173,128,201),fill="white",width=13)
+d.rounded_rectangle((89,193,167,206),6,fill="white")
+d.ellipse((93,82,163,152),fill="#54edbd")
+d.ellipse((112,101,144,133),fill="#0a3b42")
+im.save("dc.ico")

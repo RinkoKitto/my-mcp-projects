@@ -1,0 +1,48 @@
+# Python & virtual environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Build / packaging / release artifacts
+build/
+dist/
+release/
+release-*/
+*.exe
+*.apk
+*.aab
+*.zip
+*.7z
+
+# Logs & temporary files
+*.log
+*.tmp
+smoke.txt
+
+# Secrets, credentials & local runtime settings (NEVER commit)
+settings.bin
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.jks
+*.keystore
+*secret*
+*token*
+!test_*.py
+
+# Android / Gradle (if LC is added later)
+.gradle/
+local.properties
+*.iml
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
