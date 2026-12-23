@@ -18,7 +18,10 @@ class FakeMouseBackend:
         self.clicked = []
         self.scrolled = []
         self.under = ("paint.exe", "画画软件 - 未命名")
-        self.simulate_takeover = False
+        self.stop_key = None
+
+    def stop_key_pressed(self):
+        return self.stop_key
 
     def get_monitor_box(self, monitor):
         return {"left": 0, "top": 0, "width": 3440, "height": 1440}
@@ -34,8 +37,8 @@ class FakeMouseBackend:
 
     def smooth_move(self, tx, ty, check_abort):
         check_abort()
-        if self.simulate_takeover:
-            raise mouse.Denied("检测到你在电脑上手动移动了鼠标，已立即把控制权交还给你。")
+        if self.stop_key:
+            raise mouse.UserStopped(self.stop_key)
         self.pos = (tx, ty)
 
     def click(self, x, y, button="left", clicks=1):
@@ -106,10 +109,14 @@ class MouseAndCustomAppsTests(unittest.TestCase):
             agent.act([{"action": "click", "x": 500, "y": 500}])
         backend.under = ("paint.exe", "画画软件")
 
-        # Human takeover aborts
-        backend.simulate_takeover = True
-        with self.assertRaisesRegex(mouse.Denied, "手动移动了鼠标"):
-            agent.act([{"action": "move", "x": 200, "y": 200}])
+        # User pressing Space interrupts cleanly and returns structured notification
+        backend.stop_key = "Space"
+        stopped = agent.act([{"action": "move", "x": 200, "y": 200}, {"action": "click", "x": 200, "y": 200}])
+        self.assertEqual(stopped["status"], "interrupted_by_user")
+        self.assertTrue(stopped["interrupted_by_user"])
+        self.assertEqual(stopped["stop_key"], "Space")
+        self.assertEqual(stopped["remaining_steps"], 2)
+        self.assertIn("空格键", stopped["message"])
 
     @patch("apps.accessible", return_value=True)
     def test_custom_apps_open_and_graceful_close(self, _):

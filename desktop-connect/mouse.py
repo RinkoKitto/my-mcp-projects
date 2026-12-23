@@ -19,8 +19,12 @@ from desktop import Denied, UNAVAILABLE, accessible, displays, now
 
 MAX_MOUSE_STEPS = 5
 MAX_WAIT_MS = 1500
-TAKEOVER_PX = 40
-FAILSAFE_PX = 5
+
+
+class UserStopped(Exception):
+    def __init__(self, key: str):
+        self.key = key
+        super().__init__(key)
 
 BLOCKED_PROCESSES = {
     "cmd.exe",
@@ -111,19 +115,21 @@ class WindowsMouseBackend:
             proc = ""
         return proc, title
 
+    def stop_key_pressed(self) -> str | None:
+        if win32api.GetAsyncKeyState(win32con.VK_SPACE) & 0x8000:
+            return "Space"
+        if win32api.GetAsyncKeyState(win32con.VK_ESCAPE) & 0x8000:
+            return "Esc"
+        return None
+
     def smooth_move(self, tx: int, ty: int, check_abort) -> None:
         sx, sy = self.get_pos()
         steps = 18
         for i in range(1, steps + 1):
             check_abort()
-            cx, cy = self.get_pos()
-            if cx <= FAILSAFE_PX and cy <= FAILSAFE_PX:
-                raise Denied("鼠标位于左上角急停区，已立即中止操作。")
-            if i > 1:
-                prev_x = round(sx + (tx - sx) * ((i - 1) / steps))
-                prev_y = round(sy + (ty - sy) * ((i - 1) / steps))
-                if abs(cx - prev_x) > TAKEOVER_PX or abs(cy - prev_y) > TAKEOVER_PX:
-                    raise Denied("检测到你在电脑上手动移动了鼠标，已立即把控制权交还给你。")
+            key = self.stop_key_pressed()
+            if key:
+                raise UserStopped(key)
             nx = round(sx + (tx - sx) * (i / steps))
             ny = round(sy + (ty - sy) * (i / steps))
             self.set_pos(nx, ny)
@@ -201,49 +207,80 @@ class MouseAgent:
             box = self.backend.get_monitor_box(monitor)
             executed = []
             check = lambda: self._check_valid(gen)
-            for idx, step in enumerate(steps, 1):
-                check()
-                kind = str(step.get("action") or "").strip().lower()
-                if kind == "wait":
-                    ms = max(100, min(MAX_WAIT_MS, int(step.get("ms", 400))))
-                    time.sleep(ms / 1000.0)
-                    executed.append(f"等待 {ms}ms")
-                    continue
-                if kind not in ("move", "click", "scroll"):
-                    raise Denied(f"第 {idx} 步不支持动作 {kind}，仅支持 move/click/scroll/wait。")
-                if "x" not in step or "y" not in step:
-                    raise Denied(f"第 {idx} 步缺少归一化坐标 x、y（范围 0~1000）。")
-                sx, sy = norm_to_screen(box, step["x"], step["y"])
-                self.backend.smooth_move(sx, sy, check)
-                if kind == "move":
-                    executed.append(f"移动到 ({int(step['x'])}, {int(step['y'])})")
-                elif kind == "click":
-                    proc, title = self.backend.window_at(sx, sy)
-                    reason = is_sensitive_window(proc, title)
-                    if reason:
-                        raise Denied(reason)
-                    button = str(step.get("button") or "left").lower()
-                    if button not in ("left", "right"):
-                        raise Denied("button 仅支持 left 或 right。")
-                    clicks = 2 if int(step.get("clicks", 1)) == 2 else 1
-                    self.backend.click(sx, sy, button=button, clicks=clicks)
-                    label = "右键" if button == "right" else ("双击" if clicks == 2 else "单击")
-                    executed.append(f"{label} ({int(step['x'])}, {int(step['y'])})")
-                elif kind == "scroll":
-                    proc, title = self.backend.window_at(sx, sy)
-                    reason = is_sensitive_window(proc, title)
-                    if reason:
-                        raise Denied(reason)
-                    direction = str(step.get("direction") or "down").lower()
-                    if direction not in ("up", "down"):
-                        raise Denied("direction 仅支持 up 或 down。")
-                    amount = max(1, min(10, int(step.get("amount", 3))))
-                    self.backend.scroll(sx, sy, direction=direction, amount=amount)
-                    executed.append(f"向{'下' if direction == 'down' else '上'}滚轮 {amount} 格")
+            current_idx = 0
+            try:
+                for idx, step in enumerate(steps, 1):
+                    current_idx = idx
+                    check()
+                    key = self.backend.stop_key_pressed()
+                    if key:
+                        raise UserStopped(key)
+                    kind = str(step.get("action") or "").strip().lower()
+                    if kind == "wait":
+                        ms = max(100, min(MAX_WAIT_MS, int(step.get("ms", 400))))
+                        end = time.monotonic() + ms / 1000.0
+                        while time.monotonic() < end:
+                            check()
+                            key = self.backend.stop_key_pressed()
+                            if key:
+                                raise UserStopped(key)
+                            time.sleep(0.03)
+                        executed.append(f"等待 {ms}ms")
+                        continue
+                    if kind not in ("move", "click", "scroll"):
+                        raise Denied(f"第 {idx} 步不支持动作 {kind}，仅支持 move/click/scroll/wait。")
+                    if "x" not in step or "y" not in step:
+                        raise Denied(f"第 {idx} 步缺少归一化坐标 x、y（范围 0~1000）。")
+                    sx, sy = norm_to_screen(box, step["x"], step["y"])
+                    self.backend.smooth_move(sx, sy, check)
+                    key = self.backend.stop_key_pressed()
+                    if key:
+                        raise UserStopped(key)
+                    if kind == "move":
+                        executed.append(f"移动到 ({int(step['x'])}, {int(step['y'])})")
+                    elif kind == "click":
+                        proc, title = self.backend.window_at(sx, sy)
+                        reason = is_sensitive_window(proc, title)
+                        if reason:
+                            raise Denied(reason)
+                        button = str(step.get("button") or "left").lower()
+                        if button not in ("left", "right"):
+                            raise Denied("button 仅支持 left 或 right。")
+                        clicks = 2 if int(step.get("clicks", 1)) == 2 else 1
+                        self.backend.click(sx, sy, button=button, clicks=clicks)
+                        label = "右键" if button == "right" else ("双击" if clicks == 2 else "单击")
+                        executed.append(f"{label} ({int(step['x'])}, {int(step['y'])})")
+                    elif kind == "scroll":
+                        proc, title = self.backend.window_at(sx, sy)
+                        reason = is_sensitive_window(proc, title)
+                        if reason:
+                            raise Denied(reason)
+                        direction = str(step.get("direction") or "down").lower()
+                        if direction not in ("up", "down"):
+                            raise Denied("direction 仅支持 up 或 down。")
+                        amount = max(1, min(10, int(step.get("amount", 3))))
+                        self.backend.scroll(sx, sy, direction=direction, amount=amount)
+                        executed.append(f"向{'下' if direction == 'down' else '上'}滚轮 {amount} 格")
+            except UserStopped as exc:
+                key_cn = "空格键 (Space)" if exc.key == "Space" else "Esc 键"
+                cx, cy = self.backend.get_pos()
+                proc, title = self.backend.window_at(cx, cy)
+                return {
+                    "status": "interrupted_by_user",
+                    "interrupted_by_user": True,
+                    "stop_key": exc.key,
+                    "monitor": monitor,
+                    "executed": executed,
+                    "remaining_steps": max(0, len(steps) - current_idx + 1),
+                    "under_cursor": {"process": proc, "title": title[:80]},
+                    "message": f"用户在电脑上按下了 {key_cn}，主动叫停了你的鼠标操作。",
+                    "at": now(),
+                }
             cx, cy = self.backend.get_pos()
             proc, title = self.backend.window_at(cx, cy)
             return {
                 "status": "completed",
+                "interrupted_by_user": False,
                 "monitor": monitor,
                 "executed": executed,
                 "under_cursor": {"process": proc, "title": title[:80]},
