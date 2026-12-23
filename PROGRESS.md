@@ -2,13 +2,17 @@
 
 ## 当前状态总览
 
-- **[NJJ Health · Eyes on](njj-health/)** — H618 服务 1.2.2、HTTPS 网关 0.2.1 已部署，Eyes on 0.5.4 已交付。后台提醒和完整网页管理端待验收。
+- **[NJJ Health · Eyes on](njj-health/)** — H618 服务 1.2.2、HTTPS 网关 0.2.1 已部署，Eyes on 0.5.4 已交付。GT 3 上传和角色查询曾实测成功，[睡眠分期与锁屏提醒](njj-health/WATCH-MCP.md)待验收。
 - **DesktopConnect (DC)**：原型 `1.5.0-proto`（已完成 P1/P2 安全审计与架构加固；共 15 个工具、8 个界面页，40 项自动测试与 GUI 自检全部通过）
 - **LoverConnect (LC)**：基线 `1.3.3-timeline`（versionCode 16，43 项单测通过，冻结维护）
 
 ---
 
 ## 里程碑记录
+
+### 2026-12-24 · NJJ Health 1.2.2 归档 GT 3 到角色查询的接入过程
+- 补充[手表接入总结](njj-health/WATCH-MCP.md)，记录局域网端口冲突、HTTPS 授权、换址修复、睡眠分期和分阶段验收计划。版本沿用既有部署。
+- 验证状态：历史联调已观察到手机上传和角色读取成功。本次核对聊天、源码、构建结果与文档链接，未访问个人记录。分期修改尚无真机结论，后台提醒仅有模拟结果。
 
 ### 2026-12-24 · DC 1.5.0-proto 安全审计全面加固（修复全部 P1 / P2 与架构问题）
 - **统一执行与授权生命周期**：新增 `guard.py`（`ExecutionGate`），由 `MouseAgent`、`BrowserAgent`、`DesktopStudio`、`CustomApps` 共享同一套线程安全状态机，并在 `app.pyw` 周期同步 UI 勾选状态。

@@ -1,6 +1,6 @@
 # NJJ Health · Eyes on
 
-[项目目录](../README.md) · [验收与排障](OPERATIONS.md) · [LoverConnect](../lover-connect/README.md) · [进度](../PROGRESS.md)
+[项目目录](../README.md) · [手表接入总结](WATCH-MCP.md) · [验收与排障](OPERATIONS.md) · [LoverConnect](../lover-connect/README.md) · [进度](../PROGRESS.md)
 
 我想在糯叽机里查看手表记录，也希望授权给指定角色后，它能在聊天中查询同一份数据。H618 负责保存数据，Eyes on 负责显示，两个 MCP 入口分别提供健康与位置查询。
 
@@ -38,7 +38,7 @@ flowchart TD
 
 ## 接入速查
 
-以下以 `https://<健康服务域名>` 为起点。Eyes on 和 LC 的服务器地址栏填域名根地址。band-health-sync 的上传地址和糯叽机 MCP 配置需要带上各自的路径。
+以下以 `https://<健康服务域名>` 为起点。Eyes on 和 LC 的服务器地址栏填域名根地址。band-health-sync 0.92.10 可从域名自动补齐上传路径，核对预览以 `/api/health` 结尾。糯叽机的健康 MCP 地址填到 `/mcp`。
 
 | 调用方 | 路径与方法 | 凭证 | 用途 |
 |---|---|---|---|
