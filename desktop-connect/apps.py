@@ -422,9 +422,15 @@ class CustomApps:
         if action not in ("open", "close"):
             raise Denied("action 仅支持 open 或 close。")
         entries = self._guard()
-        target = next((e for e in entries if e["alias"].lower() == (alias or "").strip().lower()), None)
+        query = (alias or "").strip().lower()
+        target = next((e for e in entries if e["alias"].lower() == query), None)
+        if not target and query:
+            matches = [e for e in entries if query in e["alias"].lower() or e["alias"].lower() in query]
+            if len(matches) == 1:
+                target = matches[0]
         if not target:
-            raise Denied(f"未在允许列表中找到软件「{alias}」，请先调用 list_custom_apps 查看可用别名。")
+            avail = "、".join(e["alias"] for e in entries) or "（当前列表为空）"
+            raise Denied(f"未找到匹配的软件「{alias}」。当前已配置的软件别名：{avail}")
         if action == "open":
             if not target["allow_open"]:
                 raise Denied(f"用户未勾选允许打开「{target['alias']}」。")

@@ -171,14 +171,15 @@ class MouseAndCustomAppsTests(unittest.TestCase):
                 r = client.post(
                     svc.url,
                     headers=headers,
-                    json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_custom_apps", "arguments": {}}},
+                    json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "custom_app", "arguments": {"action": "list"}}},
                 )
                 self.assertFalse(r.json()["result"]["isError"])
                 self.assertIn("画画软件", r.json()["result"]["content"][0]["text"])
+                # Fuzzy 1-call open without listing first
                 r = client.post(
                     svc.url,
                     headers=headers,
-                    json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "control_custom_app", "arguments": {"alias": "画画软件", "action": "open"}}},
+                    json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "custom_app", "arguments": {"action": "open", "alias": "画画"}}},
                 )
                 self.assertFalse(r.json()["result"]["isError"])
         finally:

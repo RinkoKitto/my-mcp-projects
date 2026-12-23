@@ -166,15 +166,12 @@ class Service:
             target_mon = self.desktop.monitor if monitor is None else monitor
             return await asyncio.to_thread(self.generic_call, "mouse_act", lambda: self.mouse.act(steps, target_mon), "鼠标操作失败。")
 
-        @api.tool(annotations=readonly)
-        async def list_custom_apps() -> CallToolResult:
-            """查看用户手动添加到常用列表里的电脑软件（如画画软件、游戏等）及其运行状态和允许的打开/关闭权限。"""
-            return await asyncio.to_thread(self.generic_call, "list_custom_apps", self.custom_apps.list_allowed, "读取常用软件列表失败。")
-
         @api.tool(annotations=local_change)
-        async def control_custom_app(alias: str, action: Literal["open", "close"]) -> CallToolResult:
-            """打开或优雅关闭用户常用列表中的指定软件（例如打开画画软件或提醒休息时关掉游戏）。先用 list_custom_apps 核对别名。"""
-            return await asyncio.to_thread(self.generic_call, "control_custom_app", lambda: self.custom_apps.control(alias, action), "操作常用软件失败。")
+        async def custom_app(action: Literal["list", "open", "close"] = "list", alias: str | None = None) -> CallToolResult:
+            """一步管理用户自定义的常用软件（如画画软件、游戏）。可直接传 action="open" 或 "close" 加软件别名（支持模糊匹配）一步完成开关，不必先查列表；不确定软件名时传 action="list" 查看全部别名及运行状态。"""
+            if action == "list":
+                return await asyncio.to_thread(self.generic_call, "custom_app", self.custom_apps.list_allowed, "读取常用软件列表失败。")
+            return await asyncio.to_thread(self.generic_call, "custom_app", lambda: self.custom_apps.control(alias or "", action), "操作常用软件失败。")
 
         return api.streamable_http_app()
 

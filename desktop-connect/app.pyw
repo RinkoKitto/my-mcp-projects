@@ -617,7 +617,7 @@ if smoke:
             import httpx
             with httpx.Client(trust_env=False) as h:
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":1,"method":"tools/list"})
-                assert len(r.json()["result"]["tools"])==16
+                assert len(r.json()["result"]["tools"])==15
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_desktop_screenshot","arguments":{}}})
                 assert r.json()["result"]["isError"]
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write_desktop_file","arguments":{"filename":"hi.txt","content":"hello"}}})
@@ -626,7 +626,7 @@ if smoke:
                 assert r.json()["result"]["isError"]
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mouse_act","arguments":{"steps":[{"action":"move","x":500,"y":500}]}}})
                 assert r.json()["result"]["isError"]
-                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_custom_apps","arguments":{}}})
+                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"custom_app","arguments":{"action":"list"}}})
                 assert r.json()["result"]["isError"]
             stop()
             Path("smoke.txt").write_text(f"PASS {root.winfo_reqwidth()}x{root.winfo_reqheight()} {used}",encoding="utf8")

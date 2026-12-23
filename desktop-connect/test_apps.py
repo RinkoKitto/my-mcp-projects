@@ -113,11 +113,11 @@ class StudioLoopbackMCPTests(unittest.TestCase):
             try:
                 headers = {"Authorization": "Bearer " + svc.token}
                 with httpx.Client(trust_env=False, timeout=10) as client:
-                    # 16 tools total
+                    # 15 tools total
                     r = client.post(svc.url, headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
                     self.assertEqual(r.status_code, 200)
                     names = {t["name"] for t in r.json()["result"]["tools"]}
-                    self.assertEqual(len(names), 16)
+                    self.assertEqual(len(names), 15)
                     self.assertNotIn("invoke_allowed_control", names)
                     self.assertNotIn("open_allowed_app", names)
                     for expected in ("write_desktop_file", "read_desktop_files", "focus_notepad", "browser_search", "browser_act"):
