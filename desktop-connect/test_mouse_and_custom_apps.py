@@ -1,5 +1,6 @@
 """Unit and loopback MCP tests for controlled mouse and user custom apps."""
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -18,8 +19,9 @@ class FakeMouseBackend:
         self.clicked = []
         self.scrolled = []
         self.typed = []
-        self.under = ("paint.exe", "画画软件 - 未命名")
+        self.under = (7777, 8888, "paint.exe", "画画软件 - 未命名")
         self.stop_key = None
+        self.on_window_at = None
 
     def stop_key_pressed(self):
         return self.stop_key
@@ -34,6 +36,8 @@ class FakeMouseBackend:
         self.pos = (x, y)
 
     def window_at(self, x, y):
+        if self.on_window_at:
+            self.on_window_at()
         return self.under
 
     def smooth_move(self, tx, ty, check_abort):
@@ -83,6 +87,12 @@ class MouseAndCustomAppsTests(unittest.TestCase):
         self.assertEqual(gridded.size, (600, 300))
 
     def test_sensitive_window_blocklist(self):
+        # P1-1: own PID & DesktopConnect title blocked
+        self.assertIsNotNone(mouse.is_sensitive_window("python.exe", "任何标题", pid=os.getpid(), hwnd=123))
+        self.assertIsNotNone(mouse.is_sensitive_window("python.exe", "DesktopConnect", pid=99999, hwnd=123))
+        # P1-3: unknown / unidentified windows fail-closed
+        self.assertIsNotNone(mouse.is_sensitive_window("", "", pid=0, hwnd=0))
+        self.assertIsNotNone(mouse.is_sensitive_window("", "Elevated App", pid=99999, hwnd=123))
         for proc, title in (
             ("cmd.exe", "命令提示符"),
             ("powershell.exe", "Windows PowerShell"),
@@ -92,10 +102,10 @@ class MouseAndCustomAppsTests(unittest.TestCase):
             ("msedge.exe", "支付宝 - 收银台"),
             ("chrome.exe", "Checkout - PayPal"),
         ):
-            self.assertIsNotNone(mouse.is_sensitive_window(proc, title), msg=f"{proc}/{title}")
-        self.assertIsNone(mouse.is_sensitive_window("CLIPStudioPaint.exe", "画布 1"))
+            self.assertIsNotNone(mouse.is_sensitive_window(proc, title, pid=99999, hwnd=123), msg=f"{proc}/{title}")
+        self.assertIsNone(mouse.is_sensitive_window("CLIPStudioPaint.exe", "画布 1", pid=99999, hwnd=123))
 
-    @patch("mouse.accessible", return_value=True)
+    @patch("guard.accessible", return_value=True)
     def test_mouse_agent_flow_and_guardrails(self, _):
         backend = FakeMouseBackend()
         agent = mouse.MouseAgent(backend=backend)
@@ -113,23 +123,48 @@ class MouseAndCustomAppsTests(unittest.TestCase):
         self.assertEqual(backend.scrolled, [(1720, 720, "down", 3)])
 
         # Sensitive window under cursor blocks click & foreground type
-        backend.under = ("WeChat.exe", "微信")
+        backend.under = (7777, 8888, "WeChat.exe", "微信")
         with self.assertRaisesRegex(mouse.Denied, "受保护窗口"):
             agent.act([{"action": "click", "x": 500, "y": 500}])
         with self.assertRaisesRegex(mouse.Denied, "受保护窗口"):
             agent.act([{"action": "type", "text": "hello"}])
-        backend.under = ("paint.exe", "画画软件")
 
-        # User pressing Space interrupts cleanly and returns structured notification
+        # P1-1: DesktopConnect own PID blocked
+        backend.under = (7777, os.getpid(), "python.exe", "DesktopConnect · 电脑端确认")
+        with self.assertRaisesRegex(mouse.Denied, "DesktopConnect"):
+            agent.act([{"action": "click", "x": 500, "y": 500}])
+
+        # P1-3: Unknown window fails closed
+        backend.under = (0, 0, "", "")
+        with self.assertRaisesRegex(mouse.Denied, "无法识别"):
+            agent.act([{"action": "click", "x": 500, "y": 500}])
+
+        # P1-2: Revoking authorization during target identification cancels click
+        backend.under = (7777, 8888, "paint.exe", "画画软件")
+        backend.clicked.clear()
+        backend.on_window_at = lambda: agent.permit(False)
+        with self.assertRaisesRegex(mouse.Denied, "暂停或撤销"):
+            agent.act([{"action": "click", "x": 500, "y": 500}])
+        self.assertEqual(backend.clicked, [])
+        backend.on_window_at = None
+        agent.permit(True)
+
+        # P1-2: User pressing Space latches authorization OFF even after releasing key
         backend.stop_key = "Space"
         stopped = agent.act([{"action": "move", "x": 200, "y": 200}, {"action": "click", "x": 200, "y": 200}])
         self.assertEqual(stopped["status"], "interrupted_by_user")
         self.assertTrue(stopped["interrupted_by_user"])
+        self.assertTrue(stopped["authorization_revoked"])
+        self.assertFalse(agent.enabled)
         self.assertEqual(stopped["stop_key"], "Space")
         self.assertEqual(stopped["remaining_steps"], 2)
         self.assertIn("空格键", stopped["message"])
+        # Releasing Space still denies next call until user re-enables
+        backend.stop_key = None
+        with self.assertRaisesRegex(mouse.Denied, "开启本次鼠标控制授权"):
+            agent.act([{"action": "click", "x": 200, "y": 200}])
 
-    @patch("apps.accessible", return_value=True)
+    @patch("guard.accessible", return_value=True)
     def test_custom_apps_open_and_graceful_close(self, _):
         backend = FakeCustomAppBackend()
         ctrl = apps.CustomApps(backend=backend)
@@ -158,9 +193,34 @@ class MouseAndCustomAppsTests(unittest.TestCase):
         self.assertEqual(r_close["windows_notified"], 1)
         self.assertEqual(backend.closed, [9001])
 
-    @patch("mouse.accessible", return_value=True)
-    @patch("apps.accessible", return_value=True)
-    def test_loopback_mcp_mouse_and_custom_apps(self, _a, _m):
+    def test_custom_app_full_path_matching(self):
+        # P2-5: Two same-name EXEs in different directories must not be confused
+        fake_windows = {
+            101: (1001, r"C:\Games\A\app.exe"),
+            202: (2002, r"C:\Work\B\app.exe"),
+        }
+
+        def fake_enum(cb, _):
+            for h in fake_windows:
+                cb(h, None)
+
+        class FakeProc:
+            def __init__(self, pid):
+                self._exe = next(v[1] for v in fake_windows.values() if v[0] == pid)
+            def exe(self):
+                return self._exe
+
+        with patch("apps.win32gui.EnumWindows", side_effect=fake_enum), \
+             patch("apps.win32gui.IsWindow", return_value=True), \
+             patch("apps.win32gui.IsWindowVisible", return_value=True), \
+             patch("apps.win32process.GetWindowThreadProcessId", side_effect=lambda h: (1, fake_windows[h][0])), \
+             patch("apps.psutil.Process", side_effect=FakeProc):
+            real_backend = apps.CustomAppBackend()
+            self.assertEqual(real_backend.find_windows(r"C:\Games\A\app.exe"), [101])
+            self.assertEqual(real_backend.find_windows(r"C:\Work\B\app.exe"), [202])
+
+    @patch("guard.accessible", return_value=True)
+    def test_loopback_mcp_mouse_and_custom_apps(self, _):
         svc = server.Service(host=server.LOCAL, port=28783)
         svc.mouse = mouse.MouseAgent(backend=FakeMouseBackend())
         svc.custom_apps = apps.CustomApps(backend=FakeCustomAppBackend())

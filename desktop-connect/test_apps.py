@@ -54,7 +54,7 @@ class StudioUnitTests(unittest.TestCase):
         for good in ("hello.txt", "note.md", "demo.html", "style.css", "app.js", "icon.svg", "data.json"):
             self.assertEqual(apps.validate_filename(good), good)
 
-    @patch("apps.accessible", return_value=True)
+    @patch("guard.accessible", return_value=True)
     def test_write_read_open_and_size_limit(self, mock_acc):
         with tempfile.TemporaryDirectory() as tmp:
             backend = FakeStudioBackend(Path(tmp))
@@ -73,6 +73,25 @@ class StudioUnitTests(unittest.TestCase):
             self.assertEqual(r1["opened_with"], "notepad")
             self.assertEqual(backend.opened_notepad, ["note.txt"])
 
+            # P2-7: Duplicate filename rejected unless overwrite=True
+            with self.assertRaisesRegex(apps.Denied, "已存在"):
+                studio.write("note.txt", "覆盖内容")
+            studio.write("note.txt", "更新后的随手记", open_after=False, overwrite=True)
+            self.assertEqual(studio.read("note.txt")["content"], "更新后的随手记")
+
+            # P2-6: Revoking authorization before preview prevents auto-opening Notepad
+            orig_write = backend.write_file
+            def write_then_revoke(fn, body, overwrite=False):
+                res = orig_write(fn, body, overwrite=overwrite)
+                studio.permit(False)
+                return res
+            backend.write_file = write_then_revoke
+            with self.assertRaisesRegex(apps.Denied, "暂停或撤销"):
+                studio.write("revoked.txt", "不会自动打开", open_after=True)
+            self.assertNotIn("revoked.txt", backend.opened_notepad)
+            backend.write_file = orig_write
+            studio.permit(True)
+
             # Write .html -> opens in Edge
             r2 = studio.write("page.html", "<h1>Hi</h1>")
             self.assertEqual(r2["opened_with"], "edge")
@@ -80,9 +99,9 @@ class StudioUnitTests(unittest.TestCase):
 
             # List & read back
             listing = studio.read()
-            self.assertEqual({f["filename"] for f in listing["files"]}, {"note.txt", "page.html"})
+            self.assertEqual({f["filename"] for f in listing["files"]}, {"note.txt", "revoked.txt", "page.html"})
             content = studio.read("note.txt")
-            self.assertEqual(content["content"], "今日随手记")
+            self.assertEqual(content["content"], "更新后的随手记")
 
             # Size limit > 200 KB rejected
             with self.assertRaises(apps.Denied):
@@ -103,7 +122,7 @@ class StudioUnitTests(unittest.TestCase):
 
 
 class StudioLoopbackMCPTests(unittest.TestCase):
-    @patch("apps.accessible", return_value=True)
+    @patch("guard.accessible", return_value=True)
     def test_loopback_mcp_13_tools_and_studio(self, _):
         with tempfile.TemporaryDirectory() as tmp:
             backend = FakeStudioBackend(Path(tmp))

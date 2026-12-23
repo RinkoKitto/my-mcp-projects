@@ -7,7 +7,7 @@
 | 项目 | 用来做什么 | 运行位置 | 版本与进度 | 仓库内容 |
 |---|---|---|---|---|
 | [NJJ Health · Eyes on](njj-health/) | 查看手表记录、查询最近位置、向指定角色提交心率提醒 | Android + H618 | 服务 1.2.2 · 网关 0.2.1 · App 0.5.4，已部署服务，提醒待实机验收 | [运行说明](njj-health/README.md) · [验收与排障](njj-health/OPERATIONS.md) |
-| [DesktopConnect · DC](desktop-connect/) | 让手机角色查看电脑屏幕、操作窗口与浏览器、使用受控鼠标和键盘 | Windows x64 | 1.4.0-proto，15 个工具，原型联调中 | [源码](desktop-connect/) · [使用说明](desktop-connect/README.md) · [测试](desktop-connect/TESTS.md) · [下一步](docs/handoff/DC-Next.md) |
+| [DesktopConnect · DC](desktop-connect/) | 让手机角色查看电脑屏幕、操作窗口与浏览器、使用受控鼠标和键盘 | Windows x64 | 1.5.0-proto，15 个工具，已完成 P1/P2 安全审计加固 | [源码](desktop-connect/) · [使用说明](desktop-connect/README.md) · [测试](desktop-connect/TESTS.md) · [下一步](docs/handoff/DC-Next.md) |
 | [LoverConnect · LC](lover-connect/) | 在手机本机调用设备能力，按授权获取位置并可选上传 | Android | 1.3.3-timeline，19 个工具，交付基线 | [项目说明](lover-connect/README.md) · [交接记录](docs/handoff/LC-Summary.md) |
 
 [查看跨项目进度和历史版本](PROGRESS.md) · [新项目记录模板](docs/templates/PROJECT.md)

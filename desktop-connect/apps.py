@@ -17,7 +17,8 @@ import win32gui
 import win32process
 
 from actions import edge_path
-from desktop import Denied, UNAVAILABLE, accessible, now
+from desktop import Denied, now
+from guard import ExecutionGate
 
 ALLOWED_EXTENSIONS = {".txt", ".md", ".html", ".htm", ".css", ".js", ".json", ".svg"}
 NOTEPAD_EXTENSIONS = {".txt", ".md", ".json", ".css", ".js"}
@@ -78,14 +79,25 @@ class StudioBackend:
             raise Denied("路径越界，已拒绝。")
         return target
 
-    def write_file(self, filename: str, content: str) -> tuple[Path, int]:
+    def write_file(self, filename: str, content: str, overwrite: bool = False) -> tuple[Path, int]:
         if not isinstance(content, str):
             raise Denied("文件内容必须为文本。")
         encoded = content.encode("utf-8")
         if len(encoded) > MAX_FILE_BYTES:
             raise Denied("单个文件不能超过 200 KB。")
         target = self._safe_path(filename)
-        target.write_bytes(encoded)
+        if target.exists() and not overwrite:
+            raise Denied(f"文件 {target.name} 已存在；如需覆盖请传 overwrite=True，或换一个新文件名。")
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_bytes(encoded)
+            os.replace(tmp, target)
+        finally:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
         return target, len(encoded)
 
     def list_files(self) -> list[dict]:
@@ -158,39 +170,30 @@ class DesktopStudio:
 
     def __init__(self, backend: StudioBackend | None = None):
         self.backend = backend or StudioBackend()
-        self.enabled = False
-        self.lock = Lock()
-        self.generation = 0
-        self._stopped = False
+        self.gate = ExecutionGate(
+            "请先在 DC 的「记事本与创作」页开启本次授权。",
+            "记事本与创作授权已暂停或撤销，操作已中止。",
+        )
+
+    @property
+    def enabled(self) -> bool:
+        return self.gate.enabled
 
     def permit(self, enabled: bool) -> None:
-        with self.lock:
-            self.enabled = bool(enabled)
-            self.generation += 1
+        self.gate.permit(enabled)
 
     def cancel_all(self, *_args) -> None:
-        with self.lock:
-            self.enabled = False
-            self.generation += 1
+        self.gate.cancel_all()
 
     def mark_stopped(self) -> None:
-        with self.lock:
-            self._stopped = True
-            self.enabled = False
-            self.generation += 1
+        self.gate.mark_stopped()
 
-    def _guard(self) -> None:
-        with self.lock:
-            if self._stopped or not self.enabled:
-                raise Denied("请先在 DC 的「记事本与创作」页开启本次授权。")
-        if not accessible():
-            raise Denied(UNAVAILABLE)
-
-    def write(self, filename: str, content: str, open_after: bool = True) -> dict:
-        self._guard()
-        target, size = self.backend.write_file(filename, content)
+    def write(self, filename: str, content: str, open_after: bool = True, overwrite: bool = False) -> dict:
+        gen = self.gate.begin()
+        target, size = self.backend.write_file(filename, content, overwrite=overwrite)
         opened_with = None
         if open_after:
+            self.gate.check(gen)
             ext = target.suffix.lower()
             if ext in WEB_EXTENSIONS:
                 self.backend.open_in_edge(target)
@@ -208,7 +211,7 @@ class DesktopStudio:
         }
 
     def read(self, filename: str | None = None) -> dict:
-        self._guard()
+        self.gate.begin()
         if not filename:
             files = self.backend.list_files()
             return {
@@ -228,15 +231,17 @@ class DesktopStudio:
         }
 
     def notepad(self, action: str = "focus") -> dict:
-        self._guard()
+        gen = self.gate.begin()
         if action not in WINDOW_ACTIONS:
             raise Denied("仅支持 open、focus、minimize 或 restore，不允许关闭记事本窗口。")
         if action == "open":
+            self.gate.check(gen)
             self.backend.open_in_notepad(None)
             return {"status": "submitted", "action": "open", "message": "已启动空白记事本。", "at": now()}
         hwnd = self.backend.find_notepad_window()
         if not hwnd:
             raise Denied("当前没有已打开的记事本窗口。")
+        self.gate.check(gen)
         self.backend.window_action(hwnd, action)
         return {"status": "submitted", "action": action, "message": f"已对记事本执行 {action}。", "at": now()}
 
@@ -314,7 +319,11 @@ class CustomAppBackend:
         subprocess.Popen([str(p)], cwd=str(p.parent), shell=False)
 
     def find_windows(self, exe_path: str) -> list[int]:
-        target_name = Path(exe_path).name.lower()
+        """Match strictly by normalized full executable path (never by basename alone)."""
+        try:
+            target_full = os.path.normcase(os.path.abspath(str(Path(exe_path).resolve())))
+        except Exception:
+            target_full = os.path.normcase(os.path.abspath(exe_path))
         found = []
 
         def cb(hwnd, _):
@@ -322,7 +331,13 @@ class CustomAppBackend:
                 return True
             try:
                 _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                if pid and psutil.Process(pid).name().lower() == target_name:
+                if not pid:
+                    return True
+                proc_exe = psutil.Process(pid).exe()
+                if not proc_exe:
+                    return True
+                cand_full = os.path.normcase(os.path.abspath(str(Path(proc_exe).resolve())))
+                if cand_full == target_full:
                     found.append(hwnd)
             except Exception:
                 pass
@@ -351,10 +366,16 @@ class CustomApps:
 
     def __init__(self, backend=None):
         self.backend = backend or CustomAppBackend()
-        self.enabled = False
+        self.gate = ExecutionGate(
+            "请先在 DC 的「鼠标与软件」页开启本次常用软件授权。",
+            "常用软件授权已暂停或撤销，操作已中止。",
+        )
         self.entries: list[dict] = []
-        self.lock = Lock()
-        self._stopped = False
+        self._entries_lock = Lock()
+
+    @property
+    def enabled(self) -> bool:
+        return self.gate.enabled
 
     def configure(self, entries: list[dict]) -> None:
         clean = []
@@ -373,33 +394,25 @@ class CustomApps:
                     "allow_close": bool(item.get("allow_close", True)),
                 }
             )
-        with self.lock:
+        with self._entries_lock:
             self.entries = clean
 
     def permit(self, enabled: bool) -> None:
-        with self.lock:
-            self.enabled = bool(enabled)
+        self.gate.permit(enabled)
 
     def cancel_all(self) -> None:
-        with self.lock:
-            self.enabled = False
+        self.gate.cancel_all()
 
     def mark_stopped(self) -> None:
-        with self.lock:
-            self._stopped = True
-            self.enabled = False
+        self.gate.mark_stopped()
 
-    def _guard(self) -> list[dict]:
-        with self.lock:
-            if self._stopped or not self.enabled:
-                raise Denied("请先在 DC 的「鼠标与常用软件」页开启本次常用软件授权。")
-            snapshot = list(self.entries)
-        if not accessible():
-            raise Denied(UNAVAILABLE)
-        return snapshot
+    def _snapshot_entries(self) -> tuple[int, list[dict]]:
+        gen = self.gate.begin()
+        with self._entries_lock:
+            return gen, list(self.entries)
 
     def list_allowed(self) -> dict:
-        entries = self._guard()
+        _, entries = self._snapshot_entries()
         items = []
         for e in entries:
             running = bool(self.backend.find_windows(e["path"]))
@@ -421,7 +434,7 @@ class CustomApps:
     def control(self, alias: str, action: str) -> dict:
         if action not in ("open", "close"):
             raise Denied("action 仅支持 open 或 close。")
-        entries = self._guard()
+        gen, entries = self._snapshot_entries()
         query = (alias or "").strip().lower()
         target = next((e for e in entries if e["alias"].lower() == query), None)
         if not target and query:
@@ -434,6 +447,7 @@ class CustomApps:
         if action == "open":
             if not target["allow_open"]:
                 raise Denied(f"用户未勾选允许打开「{target['alias']}」。")
+            self.gate.check(gen)
             self.backend.launch(target["path"])
             return {
                 "status": "submitted",
@@ -447,6 +461,7 @@ class CustomApps:
         hwnds = self.backend.find_windows(target["path"])
         if not hwnds:
             raise Denied(f"当前没有正在运行的「{target['alias']}」窗口。")
+        self.gate.check(gen)
         sent = self.backend.close_windows(hwnds)
         return {
             "status": "submitted",

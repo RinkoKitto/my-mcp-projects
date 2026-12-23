@@ -19,7 +19,8 @@ import os
 import re
 import unicodedata
 
-from desktop import Denied, UNAVAILABLE, accessible, now
+from desktop import Denied, now
+from guard import ExecutionGate
 
 MAX_BATCH_STEPS = 5
 MAX_ELEMENTS = 40
@@ -287,8 +288,68 @@ def sanitize_snapshot(raw: dict[str, Any], max_chars: int = DEFAULT_MAX_CHARS) -
 class _Job:
     fn: Any
     done: Event = field(default_factory=Event)
+    cancelled: Event = field(default_factory=Event)
     result: Any = None
     error: Exception | None = None
+
+
+LIVE_EL_CHECK_JS = """(el) => {
+  const tag = (el.tagName || '').toLowerCase();
+  const inputType = (el.getAttribute('type') || '').toLowerCase();
+  const text = (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim();
+  const aria = (el.getAttribute('aria-label') || '').trim();
+  const placeholder = (el.getAttribute('placeholder') || '').trim();
+  const title = (el.getAttribute('title') || '').trim();
+  const name = (el.getAttribute('name') || '').trim();
+  const href = el.href || (el.closest('a') ? el.closest('a').href : '') || '';
+  const form = el.closest('form');
+  const formAction = form ? (form.action || '') : '';
+  return {
+    tag,
+    input_type: inputType,
+    label: (text || aria || placeholder || title).slice(0, 120),
+    aria_label: aria.slice(0, 80),
+    placeholder: placeholder.slice(0, 80),
+    name: name.slice(0, 60),
+    href: String(href).slice(0, 240),
+    form_action: String(formAction).slice(0, 240),
+  };
+}"""
+
+ACTIVE_EL_CHECK_JS = """() => {
+  const el = document.activeElement;
+  if (!el) return null;
+  const tag = (el.tagName || '').toLowerCase();
+  const inputType = (el.getAttribute('type') || '').toLowerCase();
+  const text = (el.innerText || el.value || '').replace(/\\s+/g, ' ').trim();
+  const aria = (el.getAttribute('aria-label') || '').trim();
+  const placeholder = (el.getAttribute('placeholder') || '').trim();
+  const name = (el.getAttribute('name') || '').trim();
+  const form = el.closest('form');
+  const formAction = form ? (form.action || '') : '';
+  return {
+    tag,
+    input_type: inputType,
+    label: (text || aria || placeholder).slice(0, 120),
+    aria_label: aria.slice(0, 80),
+    placeholder: placeholder.slice(0, 80),
+    name: name.slice(0, 60),
+    href: String(el.href || '').slice(0, 240),
+    form_action: String(formAction).slice(0, 240),
+  };
+}"""
+
+
+def check_live_element(meta: dict[str, Any], *, is_input: bool = False) -> None:
+    if is_input and is_sensitive_input(meta):
+        raise Denied(SENSITIVE_INPUT_MSG)
+    label = " ".join(str(meta.get(k) or "") for k in ("label", "aria_label", "placeholder"))
+    if is_payment_text(label):
+        raise Denied(PAYMENT_BLOCK_MSG)
+    for url_field in ("href", "form_action"):
+        u = str(meta.get(url_field) or "")
+        if u.startswith("http") and is_payment_url(u):
+            raise Denied(PAYMENT_BLOCK_MSG)
 
 
 class PlaywrightEdgeBackend:
@@ -305,8 +366,10 @@ class PlaywrightEdgeBackend:
 
     def _ensure_worker(self):
         with self._lock:
-            if self._thread and self._thread.is_alive():
-                return
+            if self._thread is not None:
+                if self._thread.is_alive():
+                    return
+                self._thread = None
             self._queue = Queue()
             self._thread = Thread(target=self._loop, name="dc-browser", daemon=True)
             self._thread.start()
@@ -317,7 +380,9 @@ class PlaywrightEdgeBackend:
         self._queue.put(job)
         job.done.wait(45)
         if not job.done.is_set():
-            raise Denied("浏览器操作超时（45 秒），请稍后重试或暂停授权。")
+            job.cancelled.set()
+            self._queue.put(None)
+            raise Denied("浏览器操作超时（45 秒），已请求中止后台任务，请稍后重试。")
         if job.error:
             raise job.error
         return job.result
@@ -328,8 +393,11 @@ class PlaywrightEdgeBackend:
             if job is None:
                 self._teardown()
                 return
+            if job.cancelled.is_set():
+                job.done.set()
+                continue
             try:
-                job.result = job.fn()
+                job.result = job.fn(job.cancelled)
             except Exception as exc:
                 job.error = exc
             finally:
@@ -350,6 +418,20 @@ class PlaywrightEdgeBackend:
         self._page = None
         self._pw = None
         self._last_elements = {}
+
+    def _route_guard(self, route):
+        """Pre-flight network interception: abort requests to payment/bank URLs before they fire."""
+        try:
+            req = route.request
+            if req.is_navigation_request() and is_payment_url(req.url):
+                route.abort("blockedbyclient")
+                return
+        except Exception:
+            pass
+        try:
+            route.continue_()
+        except Exception:
+            pass
 
     def _ensure_page(self):
         if self._page and not self._page.is_closed():
@@ -376,6 +458,7 @@ class PlaywrightEdgeBackend:
             viewport={"width": 1280, "height": 820},
             args=["--disable-blink-features=AutomationControlled", "--no-first-run"],
         )
+        self._ctx.route("**/*", self._route_guard)
         self._ctx.on("page", self._on_new_page)
         self._page = self._ctx.pages[0] if self._ctx.pages else self._ctx.new_page()
         self._page.set_default_timeout(15000)
@@ -407,9 +490,16 @@ class PlaywrightEdgeBackend:
         return sanitize_snapshot(raw, max_chars=max_chars)
 
     def open_url(self, url: str, max_chars: int = DEFAULT_MAX_CHARS) -> dict[str, Any]:
-        def work():
+        def work(cancelled):
+            if cancelled.is_set():
+                raise Denied("操作已超时取消。")
             page = self._ensure_page()
-            page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            except Exception as exc:
+                if "ERR_BLOCKED_BY_CLIENT" in str(exc):
+                    raise Denied(PAYMENT_BLOCK_MSG) from None
+                raise
             try:
                 page.wait_for_load_state("networkidle", timeout=3500)
             except Exception:
@@ -419,7 +509,9 @@ class PlaywrightEdgeBackend:
         return self._run(work)
 
     def read_page(self, max_chars: int = DEFAULT_MAX_CHARS) -> dict[str, Any]:
-        def work():
+        def work(cancelled):
+            if cancelled.is_set():
+                raise Denied("操作已超时取消。")
             if not self._page or self._page.is_closed():
                 raise Denied("独立浏览器尚未打开页面，请先使用 browser_search 或 browser_open。")
             return self._snapshot(self._page, max_chars=max_chars)
@@ -427,25 +519,38 @@ class PlaywrightEdgeBackend:
         return self._run(work)
 
     def act(self, steps: list[dict[str, Any]], check_abort, max_chars: int = DEFAULT_MAX_CHARS) -> dict[str, Any]:
-        def work():
+        def work(cancelled):
             if not self._page or self._page.is_closed():
                 raise Denied("独立浏览器尚未打开页面，请先使用 browser_search 或 browser_open。")
             log = []
+            stopped_early = None
+            dom_mutated = False
             for idx, step in enumerate(steps, 1):
+                if cancelled.is_set():
+                    raise Denied("浏览器操作已超时中止。")
                 check_abort()
                 page = self._page
                 self._check_current_page_safe(page)
                 kind = str(step.get("action") or "").strip().lower()
+                # Prevent stale element IDs after a prior click/submit/navigation in the same batch
+                if dom_mutated and kind in ("click", "type"):
+                    stopped_early = "前一步操作已触发页面变化，已停止后续依赖旧编号的点击/输入并返回最新元素列表。"
+                    break
                 if kind == "click":
                     el_id = int(step.get("id", 0))
                     meta = self._last_elements.get(el_id)
                     if not meta:
                         raise Denied(f"第 {idx} 步：未找到编号 {el_id} 的元素，请先核对当前页面元素列表。")
-                    label = str(meta.get("label") or meta.get("aria_label") or "")
-                    href = str(meta.get("href") or "")
-                    if is_payment_text(label) or (href and is_payment_url(href)):
-                        raise Denied(PAYMENT_BLOCK_MSG)
+                    check_live_element(meta, is_input=False)
                     loc = page.locator(f'[data-dc-id="{el_id}"]').first
+                    try:
+                        live = loc.evaluate(LIVE_EL_CHECK_JS, timeout=2500)
+                        check_live_element(live, is_input=False)
+                    except Denied:
+                        raise
+                    except Exception:
+                        raise Denied(f"第 {idx} 步：编号 {el_id} 的元素已失效或被移除，请刷新页面元素。")
+                    check_abort()
                     try:
                         loc.scroll_into_view_if_needed(timeout=2500)
                     except Exception:
@@ -464,11 +569,8 @@ class PlaywrightEdgeBackend:
                     page = self._page
                     page.wait_for_timeout(400)
                     self._check_current_page_safe(page)
-                    log.append(f"点击 [{el_id}] {label[:30]}")
-                    # Refresh element IDs if more steps follow
-                    if idx < len(steps):
-                        raw = page.evaluate(EXTRACT_JS, MAX_ELEMENTS)
-                        self._last_elements = {int(el["id"]): el for el in raw.get("elements") or []}
+                    log.append(f"点击 [{el_id}] {str(meta.get('label') or '')[:30]}")
+                    dom_mutated = True
                 elif kind == "type":
                     el_id = int(step.get("id", 0))
                     text = str(step.get("text") or "")
@@ -478,11 +580,16 @@ class PlaywrightEdgeBackend:
                     meta = self._last_elements.get(el_id)
                     if not meta:
                         raise Denied(f"第 {idx} 步：未找到编号 {el_id} 的输入框。")
-                    if is_sensitive_input(meta):
-                        raise Denied(SENSITIVE_INPUT_MSG)
-                    if is_payment_text(str(meta.get("label") or "")):
-                        raise Denied(PAYMENT_BLOCK_MSG)
+                    check_live_element(meta, is_input=True)
                     loc = page.locator(f'[data-dc-id="{el_id}"]').first
+                    try:
+                        live = loc.evaluate(LIVE_EL_CHECK_JS, timeout=2500)
+                        check_live_element(live, is_input=True)
+                    except Denied:
+                        raise
+                    except Exception:
+                        raise Denied(f"第 {idx} 步：编号 {el_id} 的输入框已失效，请刷新页面元素。")
+                    check_abort()
                     try:
                         loc.scroll_into_view_if_needed(timeout=2500)
                     except Exception:
@@ -502,6 +609,7 @@ class PlaywrightEdgeBackend:
                     if not typed:
                         raise Denied(f"第 {idx} 步向 [{el_id}] 输入失败（目标可能不是可编辑输入框或被弹窗遮挡，可先 browser_read 确认输入框编号或按 Escape 关弹窗）。")
                     if submit:
+                        check_abort()
                         try:
                             page.keyboard.press("Enter")
                         except Exception:
@@ -513,10 +621,8 @@ class PlaywrightEdgeBackend:
                         page = self._page
                         page.wait_for_timeout(400)
                         self._check_current_page_safe(page)
+                        dom_mutated = True
                     log.append(f"输入 [{el_id}]" + (" 并回车" if submit else ""))
-                    if idx < len(steps):
-                        raw = page.evaluate(EXTRACT_JS, MAX_ELEMENTS)
-                        self._last_elements = {int(el["id"]): el for el in raw.get("elements") or []}
                 elif kind == "scroll":
                     direction = str(step.get("direction") or "down").lower()
                     amount = max(100, min(1800, int(step.get("amount", 650))))
@@ -524,19 +630,18 @@ class PlaywrightEdgeBackend:
                     page.mouse.wheel(0, delta)
                     page.wait_for_timeout(350)
                     log.append(f"向{'下' if delta > 0 else '上'}滚动 {abs(delta)}px")
-                    if idx < len(steps):
-                        raw = page.evaluate(EXTRACT_JS, MAX_ELEMENTS)
-                        self._last_elements = {int(el["id"]): el for el in raw.get("elements") or []}
                 elif kind == "back":
                     page.go_back(wait_until="domcontentloaded", timeout=8000)
                     page.wait_for_timeout(300)
                     self._check_current_page_safe(page)
                     log.append("返回上一页")
+                    dom_mutated = True
                 elif kind == "forward":
                     page.go_forward(wait_until="domcontentloaded", timeout=8000)
                     page.wait_for_timeout(300)
                     self._check_current_page_safe(page)
                     log.append("前进下一页")
+                    dom_mutated = True
                 elif kind == "wait":
                     ms = max(100, min(MAX_WAIT_MS, int(step.get("ms", 600))))
                     page.wait_for_timeout(ms)
@@ -545,13 +650,22 @@ class PlaywrightEdgeBackend:
                     key = str(step.get("key") or "").strip()
                     if key not in ("Escape", "Enter", "PageDown", "PageUp", "Tab"):
                         raise Denied("press_key 仅支持 Escape / Enter / PageDown / PageUp / Tab。")
+                    if key == "Enter":
+                        active = page.evaluate(ACTIVE_EL_CHECK_JS)
+                        if active:
+                            check_live_element(active, is_input=True)
                     page.keyboard.press(key)
                     page.wait_for_timeout(300)
+                    self._check_current_page_safe(page)
                     log.append(f"按键 {key}")
+                    if key == "Enter":
+                        dom_mutated = True
                 else:
                     raise Denied(f"不支持的动作类型：{kind}。仅支持 click/type/scroll/back/forward/wait/press_key。")
             snap = self._snapshot(self._page, max_chars=max_chars)
             snap["executed"] = log
+            if stopped_early:
+                snap["stopped_early"] = stopped_early
             return snap
 
         return self._run(work)
@@ -559,72 +673,55 @@ class PlaywrightEdgeBackend:
     def close(self) -> None:
         with self._lock:
             t = self._thread
-            if not t or not t.is_alive():
+            if not t:
+                return
+            if not t.is_alive():
                 self._thread = None
                 return
             self._queue.put(None)
-        t.join(5)
+        t.join(8)
         with self._lock:
-            self._thread = None
+            if self._thread is t and not t.is_alive():
+                self._thread = None
 
 
 class BrowserAgent:
-    """Session-authorized autonomous browser controller with payment guardrails."""
+    """Session-authorized autonomous browser controller backed by ExecutionGate."""
 
     def __init__(self, backend=None):
         self.backend = backend or PlaywrightEdgeBackend()
-        self.enabled = False
-        self.lock = Lock()
-        self.busy = Lock()
-        self.generation = 0
-        self._stopped = False
+        self.gate = ExecutionGate(
+            "请先在 DC 的「自主浏览」页开启本次授权。",
+            "自主浏览授权已暂停或撤销，操作已中止。",
+        )
+
+    @property
+    def enabled(self) -> bool:
+        return self.gate.enabled
 
     def permit(self, enabled: bool) -> None:
-        with self.lock:
-            self.enabled = bool(enabled)
-            self.generation += 1
+        self.gate.permit(enabled)
 
     def cancel_all(self) -> None:
-        with self.lock:
-            self.enabled = False
-            self.generation += 1
+        self.gate.cancel_all()
 
     def mark_stopped(self) -> None:
-        with self.lock:
-            self._stopped = True
-            self.enabled = False
-            self.generation += 1
+        self.gate.mark_stopped()
         try:
             self.backend.close()
         except Exception:
             pass
 
-    def _guard(self) -> int:
-        with self.lock:
-            if self._stopped or not self.enabled:
-                raise Denied("请先在 DC 的「自主浏览」页开启本次授权。")
-            gen = self.generation
-        if not accessible():
-            raise Denied(UNAVAILABLE)
-        return gen
-
-    def _check_still_valid(self, gen: int) -> None:
-        with self.lock:
-            if self._stopped or not self.enabled or self.generation != gen:
-                raise Denied("自主浏览授权已暂停或撤销，操作已中止。")
-        if not accessible():
-            raise Denied(UNAVAILABLE)
-
     def _run_exclusive(self, fn):
-        gen = self._guard()
-        if not self.busy.acquire(False):
+        gen = self.gate.begin()
+        if not self.gate.busy.acquire(False):
             raise Denied("上一条浏览器操作仍在执行，请稍后再试。")
         try:
             result = fn(gen)
-            self._check_still_valid(gen)
+            self.gate.check(gen)
             return result
         finally:
-            self.busy.release()
+            self.gate.busy.release()
 
     def search(self, query: str, engine: str = "bing") -> dict[str, Any]:
         url = search_url(query, engine)
@@ -642,15 +739,15 @@ class BrowserAgent:
         if not isinstance(steps, list) or not (1 <= len(steps) <= MAX_BATCH_STEPS):
             raise Denied(f"steps 必须为 1 到 {MAX_BATCH_STEPS} 步的动作列表。")
         return self._run_exclusive(
-            lambda gen: self.backend.act(steps, lambda: self._check_still_valid(gen))
+            lambda gen: self.backend.act(steps, lambda: self.gate.check(gen))
         )
 
     def close(self) -> dict[str, Any]:
-        gen = self._guard()
-        if not self.busy.acquire(False):
+        self.gate.begin()
+        if not self.gate.busy.acquire(False):
             raise Denied("浏览器正忙，请稍后再试。")
         try:
             self.backend.close()
             return {"status": "closed", "message": "已关闭独立浏览器窗口。", "at": now()}
         finally:
-            self.busy.release()
+            self.gate.busy.release()

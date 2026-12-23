@@ -1,4 +1,12 @@
-# DesktopConnect 1.1.0 · Windows x64
+# DesktopConnect 1.5.0-proto · Windows x64
+
+## 1.5.0-proto 概览（15 个 MCP 工具）
+
+在保留 1.1.0 全部基础能力（局域网 Streamable HTTP MCP、高清/局部/可选坐标网格截图、独立视觉 API、前台窗口、电脑确认 Edge）基础上，新增并加固了：
+- **独立自主浏览（Playwright + 隔离 Edge）**：`browser_search`、`browser_open`、`browser_act`（批量微动作，页面变动自动止步防编号串位）、`browser_read`、`browser_close`。独立配置目录不共享日常登录态，内建网络层支付链接拦截与实时 DOM 检查（但请勿在独立浏览器登录支付/银行账号，并保持在场监督）。
+- **记事本与桌面创作**：`write_desktop_file`（原子写入、默认防覆盖、严格限定在 `桌面\Simon-Files` 且仅允许非可执行文本/网页扩展名）、`read_desktop_files`、`focus_notepad`。
+- **受控鼠标与安全打字**：`mouse_act`（0~1000 坐标、平滑可见移动、Unicode 中英文输入）。默认拒绝 DesktopConnect 自身窗口、未知/管理员窗口及支付/微信/QQ/终端/系统设置窗口；按 **空格或 Esc** 立即持久关闭本次鼠标授权并通知模型。
+- **一步开关常用软件**：`custom_app`（支持模糊匹配，关闭时严格核对完整 `.exe` 路径并发送优雅 `WM_CLOSE`）。
 
 > 本页保留 1.1.0 的使用说明和工具数量。当前仓库已推进至 **1.4.0-proto**，最新功能与验证范围见[进度记录](../PROGRESS.md)和[测试记录](TESTS.md)。
 

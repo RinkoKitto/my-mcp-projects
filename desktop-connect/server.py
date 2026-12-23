@@ -121,61 +121,61 @@ class Service:
         local_change = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
 
         @api.tool(annotations=local_change)
-        async def write_desktop_file(filename: str, content: str, open_after: bool = True) -> CallToolResult:
-            """在电脑桌面 Simon-Files 目录中创建或更新笔记/网页文件（仅限 .txt/.md/.html/.htm/.css/.js/.json/.svg，最大 200KB）。open_after=True 时自动用记事本打开文本、用 Edge 打开网页。"""
-            return await asyncio.to_thread(self.studio_call, "write_desktop_file", lambda: self.studio.write(filename, content, open_after))
+        async def write_desktop_file(filename: str, content: str, open_after: bool = True, overwrite: bool = False) -> CallToolResult:
+            """在电脑桌面 Simon-Files 目录中创建笔记/网页文件（仅限 .txt/.md/.html/.htm/.css/.js/.json/.svg，最大 200KB）。默认不覆盖已有同名文件，如需覆盖请传 overwrite=True。open_after=True 时自动用记事本打开文本、用 Edge 打开网页。"""
+            return await asyncio.to_thread(self.run_tool, "write_desktop_file", lambda: self.studio.write(filename, content, open_after, overwrite), "记事本与创作操作失败。")
 
         @api.tool(annotations=readonly)
         async def read_desktop_files(filename: str | None = None) -> CallToolResult:
             """查看桌面 Simon-Files 目录中的文件列表（不传 filename），或读取指定文件的文本内容（传入 filename）。"""
-            return await asyncio.to_thread(self.studio_call, "read_desktop_files", lambda: self.studio.read(filename))
+            return await asyncio.to_thread(self.run_tool, "read_desktop_files", lambda: self.studio.read(filename), "记事本与创作操作失败。")
 
         @api.tool(annotations=local_change)
         async def focus_notepad(action: Literal["open", "focus", "minimize", "restore"] = "focus") -> CallToolResult:
             """打开空白记事本，或前置、最小化、恢复已打开的记事本窗口（不关闭窗口）。"""
-            return await asyncio.to_thread(self.studio_call, "focus_notepad", lambda: self.studio.notepad(action))
+            return await asyncio.to_thread(self.run_tool, "focus_notepad", lambda: self.studio.notepad(action), "记事本与创作操作失败。")
 
         @api.tool(annotations=change)
         async def browser_search(query: str, engine: Literal["bing", "baidu"] = "bing") -> CallToolResult:
             """在独立隔离浏览器中直接搜索并返回页面正文与可点击元素编号（1 次调用完成搜索与读结果）。自动拦截支付/资金页面。"""
-            return await asyncio.to_thread(self.browser_call, "browser_search", lambda: self.browser.search(query, engine))
+            return await asyncio.to_thread(self.run_tool, "browser_search", lambda: self.browser.search(query, engine), "独立浏览器操作失败，请检查页面状态或稍后重试。")
 
         @api.tool(annotations=change)
         async def browser_open(url: str) -> CallToolResult:
             """在独立隔离浏览器中打开 HTTPS 网页并直接返回精简正文与可点击元素编号。自动拦截支付/银行/内网地址。"""
-            return await asyncio.to_thread(self.browser_call, "browser_open", lambda: self.browser.open(url))
+            return await asyncio.to_thread(self.run_tool, "browser_open", lambda: self.browser.open(url), "独立浏览器操作失败，请检查页面状态或稍后重试。")
 
         @api.tool(annotations=change)
         async def browser_act(steps: list[dict[str, Any]]) -> CallToolResult:
-            """在独立浏览器中一次连续执行 1-5 个动作并返回最新页面快照。支持：{"action":"click","id":编号}、{"action":"type","id":编号,"text":"内容","submit":true/false}、{"action":"scroll","direction":"down"|"up","amount":650}、{"action":"back"}、{"action":"forward"}、{"action":"wait","ms":600}。自动拦截付款/下单/充值/密码输入。"""
-            return await asyncio.to_thread(self.browser_call, "browser_act", lambda: self.browser.act(steps))
+            """在独立浏览器中一次连续执行 1-5 个动作并返回最新页面快照。支持：{"action":"click","id":编号}、{"action":"type","id":编号,"text":"内容","submit":true/false}、{"action":"scroll","direction":"down"|"up","amount":650}、{"action":"back"}、{"action":"forward"}、{"action":"wait","ms":600}、{"action":"press_key","key":"Escape"}。若前一步引起页面变化会自动停止后续旧编号点击并返回最新元素。"""
+            return await asyncio.to_thread(self.run_tool, "browser_act", lambda: self.browser.act(steps), "独立浏览器操作失败，请检查页面状态或稍后重试。")
 
         @api.tool(annotations=readonly)
         async def browser_read(max_chars: int = 2200) -> CallToolResult:
             """读取独立浏览器当前页面的精简正文与可交互元素编号列表。"""
-            return await asyncio.to_thread(self.browser_call, "browser_read", lambda: self.browser.read(max_chars))
+            return await asyncio.to_thread(self.run_tool, "browser_read", lambda: self.browser.read(max_chars), "独立浏览器操作失败，请检查页面状态或稍后重试。")
 
         @api.tool(annotations=local_change)
         async def browser_close() -> CallToolResult:
             """关闭独立隔离浏览器窗口。"""
-            return await asyncio.to_thread(self.browser_call, "browser_close", self.browser.close)
+            return await asyncio.to_thread(self.run_tool, "browser_close", self.browser.close, "独立浏览器关闭失败。")
 
         @api.tool(annotations=local_change)
         async def mouse_act(steps: list[dict[str, Any]], monitor: int | None = None) -> CallToolResult:
-            """平滑移动并操作电脑鼠标与输入（单次支持 1-5 步）。使用 0~1000 归一化坐标（左上角 0,0，右下角 1000,1000）。支持：{"action":"move","x":500,"y":500}、{"action":"click","x":500,"y":500,"button":"left"|"right","clicks":1|2}、{"action":"scroll","x":500,"y":500,"direction":"down"|"up","amount":3}、{"action":"type","text":"中英文内容","enter":false}、{"action":"wait","ms":400}。用户按空格或 Esc 键可急停（返回 interrupted_by_user=true）；自动避开支付/微信/QQ/终端/系统设置窗口。"""
+            """平滑移动并操作电脑鼠标与输入（单次支持 1-5 步）。使用 0~1000 归一化坐标（左上角 0,0，右下角 1000,1000）。支持：{"action":"move","x":500,"y":500}、{"action":"click","x":500,"y":500,"button":"left"|"right","clicks":1|2}、{"action":"scroll","x":500,"y":500,"direction":"down"|"up","amount":3}、{"action":"type","text":"中英文内容","enter":false}、{"action":"wait","ms":400}。用户按空格或 Esc 键会立即锁定关闭本次鼠标授权并返回 interrupted_by_user=true；自动拒绝 DesktopConnect 自身、未知窗口及支付/微信/QQ/终端/系统设置窗口。"""
             target_mon = self.desktop.monitor if monitor is None else monitor
-            return await asyncio.to_thread(self.generic_call, "mouse_act", lambda: self.mouse.act(steps, target_mon), "鼠标操作失败。")
+            return await asyncio.to_thread(self.run_tool, "mouse_act", lambda: self.mouse.act(steps, target_mon), "鼠标操作失败。")
 
         @api.tool(annotations=local_change)
         async def custom_app(action: Literal["list", "open", "close"] = "list", alias: str | None = None) -> CallToolResult:
             """一步管理用户自定义的常用软件（如画画软件、游戏）。可直接传 action="open" 或 "close" 加软件别名（支持模糊匹配）一步完成开关，不必先查列表；不确定软件名时传 action="list" 查看全部别名及运行状态。"""
             if action == "list":
-                return await asyncio.to_thread(self.generic_call, "custom_app", self.custom_apps.list_allowed, "读取常用软件列表失败。")
-            return await asyncio.to_thread(self.generic_call, "custom_app", lambda: self.custom_apps.control(alias or "", action), "操作常用软件失败。")
+                return await asyncio.to_thread(self.run_tool, "custom_app", self.custom_apps.list_allowed, "读取常用软件列表失败。")
+            return await asyncio.to_thread(self.run_tool, "custom_app", lambda: self.custom_apps.control(alias or "", action), "操作常用软件失败。")
 
         return api.streamable_http_app()
 
-    def generic_call(self, name, fn, fallback_msg):
+    def run_tool(self, name, fn, fallback_msg):
         try:
             data = fn()
             content = [text(data)]
@@ -185,34 +185,6 @@ class Service:
             outcome = "拒绝"
         except Exception:
             content = [TextContent(type="text", text=fallback_msg)]
-            outcome = "失败"
-        self.records.append((now(), name, outcome))
-        return CallToolResult(isError=outcome != "成功", content=content)
-
-    def browser_call(self, name, fn):
-        try:
-            data = fn()
-            content = [text(data)]
-            outcome = "成功"
-        except Denied as e:
-            content = [TextContent(type="text", text=str(e))]
-            outcome = "拒绝"
-        except Exception:
-            content = [TextContent(type="text", text="独立浏览器操作失败，请检查页面状态或稍后重试。")]
-            outcome = "失败"
-        self.records.append((now(), name, outcome))
-        return CallToolResult(isError=outcome != "成功", content=content)
-
-    def studio_call(self, name, fn):
-        try:
-            data = fn()
-            content = [text(data)]
-            outcome = "成功"
-        except Denied as e:
-            content = [TextContent(type="text", text=str(e))]
-            outcome = "拒绝"
-        except Exception:
-            content = [TextContent(type="text", text="记事本与创作操作失败。")]
             outcome = "失败"
         self.records.append((now(), name, outcome))
         return CallToolResult(isError=outcome != "成功", content=content)

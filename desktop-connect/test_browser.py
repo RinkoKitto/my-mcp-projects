@@ -84,6 +84,11 @@ class BrowserGuardrailTests(unittest.TestCase):
         self.assertTrue(browser.is_sensitive_input({"input_type": "text", "placeholder": "请输入短信验证码"}))
         self.assertTrue(browser.is_sensitive_input({"input_type": "text", "label": "银行卡号"}))
         self.assertFalse(browser.is_sensitive_input({"input_type": "text", "placeholder": "搜你想看的视频"}))
+        # P1-4: live element check catches form_action to payment URL
+        with self.assertRaises(browser.Denied):
+            browser.check_live_element({"label": "提交", "form_action": "https://shop.example.com/checkout"}, is_input=False)
+        with self.assertRaises(browser.Denied):
+            browser.check_live_element({"input_type": "password", "label": "pin"}, is_input=True)
 
     def test_snapshot_sanitization(self):
         snap = FakeBrowserBackend().open_url("https://example.com")
@@ -93,7 +98,7 @@ class BrowserGuardrailTests(unittest.TestCase):
         self.assertTrue(pay_el.get("blocked"))
         self.assertIn("已锁定·涉及支付", pay_el["label"])
 
-    @patch("browser.accessible", return_value=True)
+    @patch("guard.accessible", return_value=True)
     def test_agent_default_deny_batch_limit_and_lock(self, mock_acc):
         backend = FakeBrowserBackend()
         agent = browser.BrowserAgent(backend=backend)
@@ -117,7 +122,7 @@ class BrowserGuardrailTests(unittest.TestCase):
 
 
 class BrowserLoopbackMCPTests(unittest.TestCase):
-    @patch("browser.accessible", return_value=True)
+    @patch("guard.accessible", return_value=True)
     def test_loopback_mcp_browser_tools(self, _):
         backend = FakeBrowserBackend()
         svc = server.Service(host=server.LOCAL, port=28779)

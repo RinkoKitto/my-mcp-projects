@@ -57,7 +57,9 @@ async def check():
                 async with ClientSession(r,w) as c:
                     await c.initialize()
                     screen, status, window="get_desktop_screenshot","get_desktop_status","get_active_window"
-                    assert {t.name for t in (await c.list_tools()).tools}=={screen,status,window,"search_edge","open_edge_page"}
+                    tools = {t.name for t in (await c.list_tools()).tools}
+                    assert {screen, status, window, "search_edge", "open_edge_page", "mouse_act", "custom_app", "browser_search", "write_desktop_file"}.issubset(tools)
+                    assert len(tools) == 15
                     async def stat(): return json.loads((await c.call_tool(status)).content[0].text)
                     assert (await stat())["last_successful_screenshot"] is None
                     for name in (screen,window): assert (await c.call_tool(name)).isError

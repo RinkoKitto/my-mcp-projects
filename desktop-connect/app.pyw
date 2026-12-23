@@ -416,7 +416,7 @@ a=card(pages[6])
 label(a,"独立隔离浏览器（连续浏览）",12,INK,True)
 checks.append(toggle(a,"本次允许 Simon 使用独立浏览器连续搜索、点击与翻页（免逐次弹窗）",browser_enabled,grant_browser))
 label(a,"使用独立隔离配置启动可见 Edge 窗口，不共享你日常浏览器的登录态、Cookie 和保存密码。",9,SUB)
-label(a,"内置硬安全护栏：自动拦截银行/支付网站、付款/下单/充值/转账按钮，以及密码/验证码/卡号输入框。",9,GREEN)
+label(a,"内置网络层支付拦截与按钮过滤，但请勿在独立浏览器中登录支付/银行账号；请保持在场监督。",9,GREEN)
 button(row(a),"关闭当前独立浏览器",close_browser_now)
 b=card(pages[6])
 label(b,"为什么适合糯叽机（单轮 3 次工具上限）",11,INK,True)
@@ -576,6 +576,17 @@ def tick():
             stop()
             msg.set("监听意外停止，请检查网络后重新启动。")
         else:
+            # Keep UI toggles strictly in sync with service ExecutionGates (e.g. after Space/Esc mouse stop)
+            if mouse_enabled.get() != svc.mouse.enabled:
+                mouse_enabled.set(svc.mouse.enabled)
+                if not svc.mouse.enabled:
+                    msg.set("已通过急停键关闭本次鼠标授权，如需继续请重新勾选。")
+            if browser_enabled.get() != svc.browser.enabled:
+                browser_enabled.set(svc.browser.enabled)
+            if studio_enabled.get() != svc.studio.enabled:
+                studio_enabled.set(svc.studio.enabled)
+            if custom_apps_enabled.get() != svc.custom_apps.enabled:
+                custom_apps_enabled.set(svc.custom_apps.enabled)
             batch=list(svc.records.copy())
             if batch and batch[-1] != seen:
                 fresh=batch[batch.index(seen)+1:] if seen in batch else batch
