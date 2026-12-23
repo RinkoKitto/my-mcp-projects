@@ -88,7 +88,7 @@ def show(i):
     for j,p in enumerate(pages):
         nav[j].configure(bg="#205762" if i==j else NAV,fg="#7df4d2" if i==j else "#dae9ed")
         if j==i: p.tkraise()
-for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器"]):
+for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器","软件协助"]):
     p=tk.Frame(main,bg=BG)
     p.grid(row=0,column=0,sticky="nsew")
     pages.append(p)
@@ -203,7 +203,12 @@ def pause():
         if svc: svc.desktop.permit(k,False)
     edge_enabled.set(False)
     if svc: svc.edge.permit(False)
-    msg.set("截图、窗口读取和 Edge 已暂停。")
+    apps_enabled.set(False)
+    for alias,var in app_flags.items():
+        var.set(False)
+        if svc: svc.apps.set_app(alias,False)
+    if svc: svc.apps.cancel_all("全部授权已暂停。")
+    msg.set("截图、窗口读取、Edge 和软件协助已暂停。")
 def apply_capture():
     cfg["monitor"]=int(display.get().split()[0])
     cfg["quality"]=QUAL[quality.get()]
@@ -374,6 +379,51 @@ def ask_edge(owner,req):
         else: box.after(250,check_pending)
     check_pending()
 
+apps_enabled=tk.BooleanVar()
+app_flags={"calculator":tk.BooleanVar(),"notepad":tk.BooleanVar()}
+def grant_apps():
+    if svc: svc.apps.permit(apps_enabled.get())
+    msg.set("软件协助已开启（默认每次电脑确认，重启后自动关闭）。" if apps_enabled.get() else "已关闭软件协助授权。")
+def grant_app_item(alias):
+    if svc: svc.apps.set_app(alias,app_flags[alias].get())
+    msg.set("已更新本次允许的软件白名单。")
+a=card(pages[5])
+label(a,"受限 Windows 软件协助（原型）",12,INK,True)
+checks.append(toggle(a,"本次允许受限软件协助（独立授权，不跨重启）",apps_enabled,grant_apps))
+label(a,"请先启动 MCP 服务并勾选下方允许的应用。每项实际操作都会在电脑弹窗确认，25 秒后自动拒绝。",9,SUB)
+b=card(pages[5])
+label(b,"本次允许的应用白名单",11,INK,True)
+for alias,title in [("calculator","计算器（calculator · 支持启动、窗口切换、控件读取、0-9 单次点击）"),
+                    ("notepad","记事本（notepad · 支持空白启动、窗口切换、控件读取）")]:
+    checks.append(toggle(b,title,app_flags[alias],lambda alias=alias:grant_app_item(alias)))
+label(b,"不支持任意路径/参数、关闭窗口、自由输入、全局键鼠、终端或文件写入。",9,SUB)
+def ask_app(owner,req):
+    if owner is not svc or req.done.is_set(): return
+    box=tk.Toplevel(root)
+    box.title("DesktopConnect · 软件协助确认")
+    box.configure(bg="white",padx=22,pady=18)
+    box.attributes("-topmost",True)
+    label(box,"允许这次软件协助操作？",14,INK,True)
+    label(box,"目标软件",10,GREEN,True)
+    label(box,req.target,11,INK,wraplength=480,justify="left")
+    label(box,"具体动作",10,GREEN,True)
+    label(box,req.action_label,11,INK,wraplength=480,justify="left")
+    label(box,"影响范围",10,GREEN,True)
+    label(box,req.impact,10,SUB,wraplength=480,justify="left")
+    label(box,"默认拒绝。仅同意你本人明确要求的操作，25 秒后自动过期。",9,SUB)
+    def decide(answer):
+        owner.apps.resolve(req,answer)
+        box.destroy()
+    bar=row(box)
+    button(bar,"拒绝",lambda:decide(False))
+    button(bar,"仅允许这一次",lambda:decide(True),True)
+    box.protocol("WM_DELETE_WINDOW",lambda:decide(False))
+    box.bind("<Escape>",lambda e:decide(False))
+    def check_pending():
+        if req.done.is_set(): box.destroy()
+        else: box.after(250,check_pending)
+    check_pending()
+
 def start():
     global svc,seen
     if host.get() not in networks():
@@ -384,6 +434,7 @@ def start():
     try:
         s=Service(host.get(),port=28766 if smoke else 18766,token=cfg["token"])
         s.edge.ask=lambda req:queue.put(("edge",s,req))
+        s.apps.ask=lambda req:queue.put(("app",s,req))
         s.on_capture=lambda:queue.put("captured")
         s.vision=vision_config()
         s.desktop.quality=cfg["quality"]
@@ -431,6 +482,7 @@ def tick():
         task=queue.get()
         if isinstance(task,tuple):
             if task[0]=="edge":ask_edge(task[1],task[2])
+            elif task[0]=="app":ask_app(task[1],task[2])
             elif task[0]=="probe":
                 test_btn.configure(state="normal")
                 msg.set(task[1])
@@ -473,7 +525,7 @@ Thread(target=run_tray,daemon=True).start()
 if smoke:
     def validate():
         try:
-            for i in range(5):
+            for i in range(6):
                 show(i)
                 root.update_idletasks()
             assert tray.visible
@@ -490,8 +542,10 @@ if smoke:
             import httpx
             with httpx.Client(trust_env=False) as h:
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":1,"method":"tools/list"})
-                assert len(r.json()["result"]["tools"])==5
+                assert len(r.json()["result"]["tools"])==10
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_desktop_screenshot","arguments":{}}})
+                assert r.json()["result"]["isError"]
+                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"open_allowed_app","arguments":{"app":"calculator"}}})
                 assert r.json()["result"]["isError"]
             stop()
             Path("smoke.txt").write_text(f"PASS {root.winfo_reqwidth()}x{root.winfo_reqheight()} {used}",encoding="utf8")
