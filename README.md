@@ -1,23 +1,32 @@
 # My MCP Projects
 
-个人 MCP（Model Context Protocol）工具集合与开发进度仓库，用于在严格本地授权的前提下，连接手机端「糯叽机」角色（Simon）与个人设备。
+记录我做过的 MCP 工具。每个项目都从一份说明开始，写清楚它解决什么问题、在哪里运行、谁有权限调用，以及最后一次测到了哪一步。
 
-## 项目清单
+## 项目目录
 
-| 目录 / 项目 | 平台 | 端口 / 入口 | 当前版本 | 状态 |
+| 项目 | 用来做什么 | 运行位置 | 版本与进度 | 仓库内容 |
 |---|---|---|---|---|
-| [`desktop-connect/`](desktop-connect/) | Windows x64 | `http://<局域网IP>:18766/mcp` | `1.4.0-proto` | 15 个工具：截图（含可选坐标网格）/ 窗口 / Edge / 记事本与桌面创作 / 独立自主浏览 / 受控鼠标与安全打字 / 一步开关自定义常用软件 |
-| LoverConnect (LC)（见交接文档） | Android | `http://127.0.0.1:18765/mcp` | `1.3.3-timeline` | 已交付基线，暂不改动 |
+| [NJJ Health · Eyes on](njj-health/) | 查看手表记录、查询最近位置、向指定角色提交心率提醒 | Android + H618 | 服务 1.2.2 · 网关 0.2.1 · App 0.5.4，已部署服务，提醒待实机验收 | [运行说明](njj-health/README.md) · [验收与排障](njj-health/OPERATIONS.md) |
+| [DesktopConnect · DC](desktop-connect/) | 让手机角色查看电脑屏幕、操作窗口与浏览器、使用受控鼠标和键盘 | Windows x64 | 1.4.0-proto，15 个工具，原型联调中 | [源码](desktop-connect/) · [使用说明](desktop-connect/README.md) · [测试](desktop-connect/TESTS.md) · [下一步](docs/handoff/DC-Next.md) |
+| [LoverConnect · LC](lover-connect/) | 在手机本机调用设备能力，按授权获取位置并可选上传 | Android | 1.3.3-timeline，19 个工具，交付基线 | [项目说明](lover-connect/README.md) · [交接记录](docs/handoff/LC-Summary.md) |
 
-## 文档导航
+[查看跨项目进度和历史版本](PROGRESS.md) · [新项目记录模板](docs/templates/PROJECT.md)
 
-- 总体进度日志：[PROGRESS.md](PROGRESS.md)
-- DesktopConnect 使用说明：[desktop-connect/README.md](desktop-connect/README.md)
-- DesktopConnect 测试记录：[desktop-connect/TESTS.md](desktop-connect/TESTS.md)
-- DesktopConnect 下一阶段工单：[docs/handoff/DC-Next.md](docs/handoff/DC-Next.md)
-- LoverConnect Android 交接总结：[docs/handoff/LC-Summary.md](docs/handoff/LC-Summary.md)
+## 连接时选哪个入口
 
-## 安全约定
+| 想做的事 | MCP 地址示例 | 前提 |
+|---|---|---|
+| 读手表健康记录 | `https://<健康服务域名>/mcp` | 健康读取权限 |
+| 查已经上传的位置 | `https://<健康服务域名>/mcp/location` | 位置读取权限 |
+| 让当前手机执行操作或尝试现场定位 | `http://127.0.0.1:18765/mcp` | 同一台手机上的 LC 服务已启动 |
+| 让手机连接电脑 | `http://<电脑局域网地址>:18766/mcp` | 电脑端 DC 已启动且网络可达 |
 
-- **严禁提交**：任何 Bearer Token、API Key、`settings.bin`、签名证书（`.jks`/`.keystore`）、个人截图或敏感日志。
-- **独立边界**：各 MCP 服务使用独立端口与独立密钥，互不混用；敏感操作必须经过本机人工确认。
+尖括号内为占位符。健康数据和位置数据可以共用一个 HTTPS 域名，分别鉴权。手机本机与电脑端服务各自使用独立凭证。
+
+## 以后怎样添加项目
+
+1. 在仓库根目录新建英文小写目录，例如 `my-new-mcp/`，复制[模板](docs/templates/PROJECT.md)为该目录的 `README.md`。
+2. 在上方项目目录加一行，注明收录了源码、使用说明还是交接记录。可以先收录文档，以后再补源码。
+3. 每次交付在 [PROGRESS.md](PROGRESS.md) 追加日期、版本、改动和验证范围。具体故障和回滚步骤留在项目目录内。
+
+仅提交脱敏文档、可公开的源码和模拟样例。真实令牌、私有地址、签名证书、设备配置、健康与位置记录、个人截图、日志及备份留在本机。敏感操作需要在设备端确认。

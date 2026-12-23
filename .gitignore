@@ -46,3 +46,17 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Health and location data, backups and local configuration
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.db-*
+*.tar
+*.tar.gz
+*.tgz
+njj-health/data/
+njj-health/records/
+njj-health/backups/
+njj-health/options.json

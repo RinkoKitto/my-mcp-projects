@@ -2,12 +2,20 @@
 
 ## 当前状态总览
 
+- **[NJJ Health · Eyes on](njj-health/)** — H618 服务 1.2.2、HTTPS 网关 0.2.1 已部署，Eyes on 0.5.4 已交付。后台提醒和完整网页管理端待验收。
+
 - **DesktopConnect (DC)**：原型 `1.4.0-proto`（共 15 个工具、8 个界面页：截图含可选坐标网格 / 前台窗口 / Edge / 记事本与桌面创作 / 独立自主浏览 / 受控鼠标与安全打字 / 一步开关自定义常用软件；39 项自动测试与 GUI 自检全部通过）
 - **LoverConnect (LC)**：基线 `1.3.3-timeline`（versionCode 16，43 项单测通过，冻结维护）
 
 ---
 
 ## 里程碑记录
+
+### 2026-12-24 · 收录 NJJ Health，整理多项目目录
+
+- 归档 [系统运行说明](njj-health/README.md) 和 [验收与排障](njj-health/OPERATIONS.md)，补记 12 月 18 日提醒修复和 19 日 HA 换址后的网关修复。
+- 公网健康页返回 200，健康和位置 MCP 未携带凭证时均返回 401。此次仅复查入口。
+- 新增 [LC 项目索引](lover-connect/) 和 [项目模板](docs/templates/PROJECT.md)，保留原有 DC 源码与交接文档路径。
 
 ### 2026-12-23 · DC 1.4.0-proto 受控鼠标与安全打字 + 一步开关自定义常用软件 + 浏览器兼容增强
 - 新增 `desktop-connect/mouse.py` 与 MCP 工具 `mouse_act`：
@@ -62,4 +70,5 @@
 
 1. 在手机糯叽端继续实测 `1.4.0-proto` 的受控鼠标/打字、一步开关常用软件、淘宝等站点搜索与桌面创作功能，收集微调意见。
 2. 功能稳定后，按需打包 `DesktopConnect 1.4.0` 独立 Windows EXE 交付物（保留旧版 1.0.1 / 1.1.0 可回滚）。
-3. 后续如有新的 MCP 项目，按子目录继续归档到本仓库。
+3. NJJ Health 按[验收清单](njj-health/OPERATIONS.md)复核后台取数、角色提示与锁屏场景，补齐逐样本时间字段。
+4. 后续项目按[统一模板](docs/templates/PROJECT.md)分目录归档。
