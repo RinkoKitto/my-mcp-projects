@@ -6,7 +6,7 @@
 
 | 目录 / 项目 | 平台 | 端口 / 入口 | 当前版本 | 状态 |
 |---|---|---|---|---|
-| [`desktop-connect/`](desktop-connect/) | Windows x64 | `http://<局域网IP>:18766/mcp` | `1.1.0` | 主线开发中（下一阶段：受限 Windows 软件协助） |
+| [`desktop-connect/`](desktop-connect/) | Windows x64 | `http://<局域网IP>:18766/mcp` | `1.4.0-proto` | 15 个工具：截图（含可选坐标网格）/ 窗口 / Edge / 记事本与桌面创作 / 独立自主浏览 / 受控鼠标与安全打字 / 一步开关自定义常用软件 |
 | LoverConnect (LC)（见交接文档） | Android | `http://127.0.0.1:18765/mcp` | `1.3.3-timeline` | 已交付基线，暂不改动 |
 
 ## 文档导航

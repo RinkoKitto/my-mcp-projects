@@ -2,19 +2,22 @@
 
 ## 当前状态总览
 
-- **DesktopConnect (DC)**：原型 `1.4.0-proto`（共 16 个工具：截图含可选坐标网格 / 前台窗口 / Edge / 记事本与桌面创作 / 独立自主浏览 / 受控鼠标 / 自定义常用软件打开与优雅关闭；39 项自动测试与 8 页 GUI 自检通过）
+- **DesktopConnect (DC)**：原型 `1.4.0-proto`（共 15 个工具、8 个界面页：截图含可选坐标网格 / 前台窗口 / Edge / 记事本与桌面创作 / 独立自主浏览 / 受控鼠标与安全打字 / 一步开关自定义常用软件；39 项自动测试与 GUI 自检全部通过）
 - **LoverConnect (LC)**：基线 `1.3.3-timeline`（versionCode 16，43 项单测通过，冻结维护）
 
 ---
 
 ## 里程碑记录
 
-### 2026-12-23 · DC 1.4.0-proto 受控鼠标 + 自定义常用软件（打开/优雅关闭）
-- 新增 `desktop-connect/mouse.py` 与 MCP 工具 `mouse_act`（0~1000 归一化坐标、平滑可见移动、单次 1-5 步点击/双击/右键/滚轮、用户动鼠标或移到左上角急停、自动避开支付/银行/微信/QQ/终端/系统设置窗口）。
-- `get_desktop_screenshot` 新增可选 `grid=True` 参数，支持叠加 0~1000 淡色坐标网格辅助超宽屏定位。
-- 扩展 `apps.py` 新增自定义常用软件控制器及 `list_custom_apps` / `control_custom_app`（支持「选程序添加」和「从当前窗口添加」如画画软件、游戏；关闭采用优雅 `WM_CLOSE`，不强杀丢档；拦截系统/终端程序）。
-- `browser_act` 新增 `press_key`（`Escape`/`Enter`/`PageDown`/`PageUp`/`Tab`），便于关掉网页遮罩弹窗。
-- 新增第 8 页 **「鼠标与软件」**，总工具数 16 个；39 项自动测试与 8 页 GUI `--self-test` 全部通过（工作集 136.4 MiB / 私有提交 101.4 MiB）。
+### 2026-12-23 · DC 1.4.0-proto 受控鼠标与安全打字 + 一步开关自定义常用软件 + 浏览器兼容增强
+- 新增 `desktop-connect/mouse.py` 与 MCP 工具 `mouse_act`：
+  - 支持 0~1000 归一化坐标、平滑可见移动、单次 1-5 步 `move` / `click`（左/右/双击）/ `scroll` / `type`（原生 Unicode 中英文打字，不碰剪贴板）/ `wait`。
+  - 改为按 **空格键（Space）或 Esc 键** 急停（避免碰鼠标误触），叫停后会返回结构化 `interrupted_by_user: true` 与按键信息让 Simon 知道是你主动叫停的。
+  - 自动避开支付/银行标题、微信/QQ、终端（cmd/PowerShell）、任务管理器与系统设置窗口。
+- `get_desktop_screenshot` 新增可选 `grid=True` 参数，支持叠加 0~1000 淡色坐标网格辅助 3440×1440 超宽屏定位。
+- 扩展 `apps.py` 新增自定义常用软件控制器，并将列表与开关合并为单个工具 `custom_app(action="list"|"open"|"close", alias)`（支持模糊匹配，1 次调用直接开关画画软件/游戏，关闭采用优雅 `WM_CLOSE` 不强杀丢档；界面支持「选程序添加」与「从当前窗口添加」）。
+- `browser.py` 增强 `browser_act`：`type` 在 `fill` 失败时自动回退到强制点击 + `keyboard.insert_text`（兼容淘宝等自定义搜索框），`click` 支持轻遮罩重试，并新增 `press_key`（`Escape`/`Enter`/`PageDown`/`PageUp`/`Tab`）。
+- 新增第 8 页 **「鼠标与软件」**，总工具数精简为 **15 个**；39 项自动测试与 8 页 GUI `--self-test` 全部通过（工作集 136.1 MiB / 私有提交 100.9 MiB）。
 
 ### 2026-12-23 · DC 1.3.1-proto 移除计算器、修复 UI 重复、新增桌面创作与记事本写作
 - 修复「自主浏览」页卡片重复显示的问题（窗口高度由 781 恢复为 573）。
@@ -55,9 +58,8 @@
 
 ---
 
-## 下一步计划（DC 下一阶段）
+## 下一步计划
 
-1. **P0**：在 `desktop-connect/` 中实现白名单应用列表与固定映射启动（计算器、空白记事本）：`list_allowed_apps`、`open_allowed_app`。
-2. **P1**：实现白名单窗口管理与安全控件查询：`focus_allowed_window`、`inspect_allowed_window`。
-3. **P2**：实现受限控件单次触发验证（先以计算器数字键为准）：`invoke_allowed_control`。
-4. **真机复核**：后续在手机糯叽端复核 1.1.0 的 Edge 操作、高清局部截图与独立视觉真实接口。
+1. 在手机糯叽端继续实测 `1.4.0-proto` 的受控鼠标/打字、一步开关常用软件、淘宝等站点搜索与桌面创作功能，收集微调意见。
+2. 功能稳定后，按需打包 `DesktopConnect 1.4.0` 独立 Windows EXE 交付物（保留旧版 1.0.1 / 1.1.0 可回滚）。
+3. 后续如有新的 MCP 项目，按子目录继续归档到本仓库。
