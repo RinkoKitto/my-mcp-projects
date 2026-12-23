@@ -27,16 +27,20 @@ def describe(config, data, mime, *, test_card=False):
     payload = {"model":model, "max_tokens":4096, "stream":False, "messages":[{"role":"user","content":[
         {"type":"text","text":prompt},
         {"type":"image_url","image_url":{"url":f"data:{mime};base64,{data}"}}]}]}
+    target = endpoint(url)
+    is_local = urlsplit(target).hostname in ("localhost", "127.0.0.1", "::1")
     try:
-        with httpx.Client(timeout=httpx.Timeout(29, connect=5),follow_redirects=False,trust_env=False) as h:
-            r=h.post(endpoint(url),json=payload,headers={"Authorization":"Bearer "+token})
+        with httpx.Client(timeout=httpx.Timeout(60, connect=10, write=20), follow_redirects=False, trust_env=not is_local) as h:
+            r=h.post(target,json=payload,headers={"Authorization":"Bearer "+token})
         if not r.is_success:
             raise VisionError(f"视觉接口 HTTP {r.status_code}，请检查地址、凭证和模型。未回传原图。")
         return parse_response(r)
     except VisionError:
         raise
+    except httpx.ConnectTimeout:
+        raise VisionError("连接视觉接口超时，请检查网络或系统代理。未回传原图。") from None
     except httpx.TimeoutException:
-        raise VisionError("视觉接口超时，未回传原图。") from None
+        raise VisionError("视觉接口等待回复超时（60 秒），可能是模型较慢或图片过大，可尝试省流或局部截图。未回传原图。") from None
     except Exception:
         raise VisionError("视觉请求失败，请检查网络及 Chat Completions 兼容性。") from None
 

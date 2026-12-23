@@ -33,6 +33,22 @@ class Replies(unittest.TestCase):
         with self.assertRaisesRegex(vision.VisionError,"无可见正文"):
             vision.extract({"choices":[{"message":{"content":""}}]})
 
+    @patch("vision.httpx.Client")
+    def test_proxy_and_timeouts(self, client_cls):
+        post = client_cls.return_value.__enter__.return_value.post
+        post.return_value.is_success = True
+        post.return_value.json.return_value = {"choices": [{"message": {"content": "ok"}}]}
+        self.assertEqual(vision.describe(("https://example.com/v1", "k", "m"), "AA==", "image/png"), "ok")
+        self.assertTrue(client_cls.call_args.kwargs["trust_env"])
+        self.assertEqual(vision.describe(("http://127.0.0.1:8000/v1", "k", "m"), "AA==", "image/png"), "ok")
+        self.assertFalse(client_cls.call_args.kwargs["trust_env"])
+        post.side_effect = httpx.ConnectTimeout("connect")
+        with self.assertRaisesRegex(vision.VisionError, "系统代理"):
+            vision.describe(("https://example.com/v1", "k", "m"), "AA==", "image/png")
+        post.side_effect = httpx.ReadTimeout("read")
+        with self.assertRaisesRegex(vision.VisionError, "60 秒"):
+            vision.describe(("https://example.com/v1", "k", "m"), "AA==", "image/png")
+
 class Browser(unittest.TestCase):
     def test_path(self):
         self.assertEqual(actions.edge_path().name,"msedge.exe")
