@@ -9,6 +9,7 @@
 | [NJJ Health · Eyes on](njj-health/) | 查看手表记录、查询最近位置、向指定角色提交心率提醒 | Android + H618 | 服务 1.2.2 · 网关 0.2.1 · App 0.5.4，健康查询已跑通，提醒待实机验收 | [手表接入总结](njj-health/WATCH-MCP.md) · [运行说明](njj-health/README.md) · [验收与排障](njj-health/OPERATIONS.md) |
 | [DesktopConnect · DC](desktop-connect/) | 让手机角色查看电脑屏幕、操作窗口与浏览器、使用受控鼠标和键盘 | Windows x64 | 1.5.0-proto，15 个工具，已完成 P1/P2 安全审计加固 | [源码](desktop-connect/) · [使用说明](desktop-connect/README.md) · [测试](desktop-connect/TESTS.md) · [下一步](docs/handoff/DC-Next.md) |
 | [LoverConnect · LC](lover-connect/) | 在手机本机调用设备能力，按授权获取位置并可选上传 | Android | 1.3.3-timeline，19 个工具，交付基线 | [项目说明](lover-connect/README.md) · [交接记录](docs/handoff/LC-Summary.md) |
+| [Home Assistant · HA](home-assistant/) | Simon 通过 NJJ 查询和控制家居设备 | H618 · HAOS | Core 2026.12.2（历史），远程连通待复核 | [接入与排障](home-assistant/README.md) |
 
 [查看跨项目进度和历史版本](PROGRESS.md) · [新项目记录模板](docs/templates/PROJECT.md) · [多 MCP 架构与记录规范 (AGENTS.md)](AGENTS.md)
 
@@ -20,6 +21,7 @@
 | 查已经上传的位置 | `https://<健康服务域名>/mcp/location` | 位置读取权限 |
 | 让当前手机执行操作或尝试现场定位 | `http://127.0.0.1:18765/mcp` | 同一台手机上的 LC 服务已启动 |
 | 让手机连接电脑 | `http://<电脑局域网地址>:18766/mcp` | 电脑端 DC 已启动且网络可达 |
+| 让 Simon 查询已授权的智能家居 | `https://<HA远程主机>/<MCP路径>` | Link 已连接，端点与授权有效 |
 
 尖括号内为占位符。健康数据和位置数据可以共用一个 HTTPS 域名，分别鉴权。手机本机与电脑端服务各自使用独立凭证。
 

@@ -2,6 +2,8 @@
 
 ## 当前状态总览
 
+- **[Home Assistant · HA](home-assistant/)** — Core 2026.12.2（历史），美的主灯与易微联小夜灯曾实测成功，远程调用仍在排查。
+
 - **[NJJ Health · Eyes on](njj-health/)** — H618 服务 1.2.2、HTTPS 网关 0.2.1 已部署，Eyes on 0.5.4 已交付。GT 3 上传和角色查询曾实测成功，[睡眠分期与锁屏提醒](njj-health/WATCH-MCP.md)待验收。
 - **DesktopConnect (DC)**：原型 `1.5.0-proto`（已完成 P1/P2 安全审计与架构加固；共 15 个工具、8 个界面页，40 项自动测试与 GUI 自检全部通过）
 - **LoverConnect (LC)**：基线 `1.3.3-timeline`（versionCode 16，43 项单测通过，冻结维护）
@@ -9,6 +11,11 @@
 ---
 
 ## 里程碑记录
+
+### 2026-12-24 · HA Core 2026.12.2 归档智能家居接入历史
+
+- 新增[设备台账和排障记录](home-assistant/README.md)，整理美的云端控制、易微联 MQTT 同步与 Link 远程故障。
+- 验证范围为历史资料和文档检查，未改动服务或执行设备操作。NJJ 当前连通性待核实。
 
 ### 2026-12-24 · NJJ Health 1.2.2 归档 GT 3 到角色查询的接入过程
 - 补充[手表接入总结](njj-health/WATCH-MCP.md)，记录局域网端口冲突、HTTPS 授权、换址修复、睡眠分期和分阶段验收计划。版本沿用既有部署。
