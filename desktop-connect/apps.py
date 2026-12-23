@@ -239,3 +239,214 @@ class DesktopStudio:
             raise Denied("当前没有已打开的记事本窗口。")
         self.backend.window_action(hwnd, action)
         return {"status": "submitted", "action": action, "message": f"已对记事本执行 {action}。", "at": now()}
+
+
+FORBIDDEN_CUSTOM_EXES = {
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "windowsterminal.exe",
+    "explorer.exe",
+    "csrss.exe",
+    "svchost.exe",
+    "winlogon.exe",
+    "lsass.exe",
+    "taskmgr.exe",
+    "regedit.exe",
+    "msiexec.exe",
+    "desktopconnect.exe",
+    "python.exe",
+    "pythonw.exe",
+}
+
+
+def validate_custom_app(alias: str, exe_path: str) -> tuple[str, str]:
+    clean_alias = (alias or "").strip()
+    if not clean_alias or len(clean_alias) > 40 or any(unicodedata.category(c).startswith("C") for c in clean_alias):
+        raise Denied("软件别名不能为空，且不超过 40 字。")
+    p = Path((exe_path or "").strip())
+    if p.suffix.lower() != ".exe" or not p.is_file():
+        raise Denied("请选择有效的 .exe 程序文件。")
+    if p.name.lower() in FORBIDDEN_CUSTOM_EXES:
+        raise Denied(f"出于安全限制，不允许添加系统或终端程序（{p.name}）。")
+    return clean_alias, str(p.resolve())
+
+
+def running_visible_apps() -> list[tuple[str, str]]:
+    """Return deduplicated (label, exe_path) for currently visible user windows (UI helper)."""
+    seen = {}
+
+    def cb(hwnd, _):
+        if not hwnd or not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
+            return True
+        title = (win32gui.GetWindowText(hwnd) or "").strip()
+        if not title:
+            return True
+        try:
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            if not pid:
+                return True
+            proc = psutil.Process(pid)
+            exe = proc.exe()
+            name = Path(exe).name.lower()
+            if name in FORBIDDEN_CUSTOM_EXES or not exe.lower().endswith(".exe"):
+                return True
+            if exe not in seen:
+                seen[exe] = (f"{Path(exe).stem} — {title[:26]}", exe)
+        except Exception:
+            pass
+        return True
+
+    try:
+        win32gui.EnumWindows(cb, None)
+    except Exception:
+        pass
+    return list(seen.values())
+
+
+class CustomAppBackend:
+    """Windows backend for opening and gracefully closing user-configured .exe apps."""
+
+    def launch(self, exe_path: str) -> None:
+        p = Path(exe_path)
+        if not p.is_file():
+            raise Denied("目标程序文件不存在，请在设置中重新选择。")
+        subprocess.Popen([str(p)], cwd=str(p.parent), shell=False)
+
+    def find_windows(self, exe_path: str) -> list[int]:
+        target_name = Path(exe_path).name.lower()
+        found = []
+
+        def cb(hwnd, _):
+            if not hwnd or not win32gui.IsWindow(hwnd) or not win32gui.IsWindowVisible(hwnd):
+                return True
+            try:
+                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                if pid and psutil.Process(pid).name().lower() == target_name:
+                    found.append(hwnd)
+            except Exception:
+                pass
+            return True
+
+        try:
+            win32gui.EnumWindows(cb, None)
+        except Exception:
+            pass
+        return found
+
+    def close_windows(self, hwnds: list[int]) -> int:
+        sent = 0
+        for h in hwnds:
+            try:
+                if win32gui.IsWindow(h):
+                    win32gui.PostMessage(h, win32con.WM_CLOSE, 0, 0)
+                    sent += 1
+            except Exception:
+                pass
+        return sent
+
+
+class CustomApps:
+    """Session-authorized launcher & graceful closer for user-configured apps."""
+
+    def __init__(self, backend=None):
+        self.backend = backend or CustomAppBackend()
+        self.enabled = False
+        self.entries: list[dict] = []
+        self.lock = Lock()
+        self._stopped = False
+
+    def configure(self, entries: list[dict]) -> None:
+        clean = []
+        for item in entries or []:
+            alias = str(item.get("alias") or "").strip()
+            path = str(item.get("path") or "").strip()
+            if not alias or not path:
+                continue
+            if Path(path).name.lower() in FORBIDDEN_CUSTOM_EXES:
+                continue
+            clean.append(
+                {
+                    "alias": alias[:40],
+                    "path": path,
+                    "allow_open": bool(item.get("allow_open", True)),
+                    "allow_close": bool(item.get("allow_close", True)),
+                }
+            )
+        with self.lock:
+            self.entries = clean
+
+    def permit(self, enabled: bool) -> None:
+        with self.lock:
+            self.enabled = bool(enabled)
+
+    def cancel_all(self) -> None:
+        with self.lock:
+            self.enabled = False
+
+    def mark_stopped(self) -> None:
+        with self.lock:
+            self._stopped = True
+            self.enabled = False
+
+    def _guard(self) -> list[dict]:
+        with self.lock:
+            if self._stopped or not self.enabled:
+                raise Denied("请先在 DC 的「鼠标与常用软件」页开启本次常用软件授权。")
+            snapshot = list(self.entries)
+        if not accessible():
+            raise Denied(UNAVAILABLE)
+        return snapshot
+
+    def list_allowed(self) -> dict:
+        entries = self._guard()
+        items = []
+        for e in entries:
+            running = bool(self.backend.find_windows(e["path"]))
+            items.append(
+                {
+                    "alias": e["alias"],
+                    "allow_open": e["allow_open"],
+                    "allow_close": e["allow_close"],
+                    "running": running,
+                }
+            )
+        return {
+            "apps": items,
+            "count": len(items),
+            "note": "仅列出用户手动添加的常用软件别名，不暴露磁盘路径或其他进程。",
+            "at": now(),
+        }
+
+    def control(self, alias: str, action: str) -> dict:
+        if action not in ("open", "close"):
+            raise Denied("action 仅支持 open 或 close。")
+        entries = self._guard()
+        target = next((e for e in entries if e["alias"].lower() == (alias or "").strip().lower()), None)
+        if not target:
+            raise Denied(f"未在允许列表中找到软件「{alias}」，请先调用 list_custom_apps 查看可用别名。")
+        if action == "open":
+            if not target["allow_open"]:
+                raise Denied(f"用户未勾选允许打开「{target['alias']}」。")
+            self.backend.launch(target["path"])
+            return {
+                "status": "submitted",
+                "alias": target["alias"],
+                "action": "open",
+                "message": f"已提交启动「{target['alias']}」的本地请求。",
+                "at": now(),
+            }
+        if not target["allow_close"]:
+            raise Denied(f"用户未勾选允许关闭「{target['alias']}」。")
+        hwnds = self.backend.find_windows(target["path"])
+        if not hwnds:
+            raise Denied(f"当前没有正在运行的「{target['alias']}」窗口。")
+        sent = self.backend.close_windows(hwnds)
+        return {
+            "status": "submitted",
+            "alias": target["alias"],
+            "action": "close",
+            "windows_notified": sent,
+            "message": f"已向「{target['alias']}」发送优雅关闭信号（如有未保存内容软件会自行提示保存）。",
+            "at": now(),
+        }

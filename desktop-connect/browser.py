@@ -513,8 +513,15 @@ class PlaywrightEdgeBackend:
                     ms = max(100, min(MAX_WAIT_MS, int(step.get("ms", 600))))
                     page.wait_for_timeout(ms)
                     log.append(f"等待 {ms}ms")
+                elif kind == "press_key":
+                    key = str(step.get("key") or "").strip()
+                    if key not in ("Escape", "Enter", "PageDown", "PageUp", "Tab"):
+                        raise Denied("press_key 仅支持 Escape / Enter / PageDown / PageUp / Tab。")
+                    page.keyboard.press(key)
+                    page.wait_for_timeout(300)
+                    log.append(f"按键 {key}")
                 else:
-                    raise Denied(f"不支持的动作类型：{kind}。仅支持 click/type/scroll/back/forward/wait。")
+                    raise Denied(f"不支持的动作类型：{kind}。仅支持 click/type/scroll/back/forward/wait/press_key。")
             snap = self._snapshot(self._page, max_chars=max_chars)
             snap["executed"] = log
             return snap

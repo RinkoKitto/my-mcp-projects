@@ -1,5 +1,5 @@
 import ctypes, os, sys, secrets, tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog, simpledialog
 from pathlib import Path
 from io import BytesIO
 from queue import SimpleQueue
@@ -8,7 +8,7 @@ import pystray
 import win32event, win32api
 from PIL import Image, ImageTk
 import settings
-from apps import studio_dir
+from apps import studio_dir, validate_custom_app, running_visible_apps
 from server import Service, networks, LOCAL
 from desktop import VERSION, Desktop, monitor_count, Denied
 from vision import endpoint, VisionError
@@ -32,7 +32,8 @@ if not smoke:
         sys.exit()
 try:
     cfg=settings.load() if not smoke else dict(token=secrets.token_urlsafe(32),host=LOCAL,monitor=1,quality=95,
-        notify=False,auto=False,vision=False,url="",key="",model="")
+        notify=False,auto=False,vision=False,url="",key="",model="",custom_apps=[])
+    cfg.setdefault("custom_apps",[])
 except Exception:
     messagebox.showerror("DesktopConnect","无法解密当前账户的设置，未启动服务。")
     sys.exit(1)
@@ -89,7 +90,7 @@ def show(i):
     for j,p in enumerate(pages):
         nav[j].configure(bg="#205762" if i==j else NAV,fg="#7df4d2" if i==j else "#dae9ed")
         if j==i: p.tkraise()
-for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器","记事本与创作","自主浏览"]):
+for i,title in enumerate(["连接与授权","画面与识图","启动与托盘","调用记录","Edge 浏览器","记事本与创作","自主浏览","鼠标与软件"]):
     p=tk.Frame(main,bg=BG)
     p.grid(row=0,column=0,sticky="nsew")
     pages.append(p)
@@ -208,7 +209,11 @@ def pause():
     if svc: svc.studio.cancel_all()
     browser_enabled.set(False)
     if svc: svc.browser.cancel_all()
-    msg.set("截图、窗口读取、Edge、记事本创作和自主浏览已暂停。")
+    mouse_enabled.set(False)
+    if svc: svc.mouse.cancel_all()
+    custom_apps_enabled.set(False)
+    if svc: svc.custom_apps.cancel_all()
+    msg.set("截图、窗口读取、Edge、创作、自主浏览、鼠标与软件权限已全部暂停。")
 def apply_capture():
     cfg["monitor"]=int(display.get().split()[0])
     cfg["quality"]=QUAL[quality.get()]
@@ -419,6 +424,82 @@ label(b,"• 每次搜索/打开/操作都会直接返回页面正文和可点�
 label(b,"• browser_act 支持 1 次工具调用连续执行最多 5 个点击/输入/滚动动作。",9,SUB)
 label(b,"• 随时可在托盘或首页点「暂停全部授权」立即中止，停止服务会自动关闭浏览器。",9,SUB)
 
+mouse_enabled=tk.BooleanVar()
+custom_apps_enabled=tk.BooleanVar()
+def grant_mouse():
+    if svc: svc.mouse.permit(mouse_enabled.get())
+    msg.set("鼠标控制已开启：平滑可见移动，你一动鼠标即刻交回控制权。" if mouse_enabled.get() else "已关闭鼠标控制授权。")
+def grant_custom_apps():
+    if svc: svc.custom_apps.permit(custom_apps_enabled.get())
+    msg.set("常用软件授权已开启：Simon 仅可操作下方你添加的软件。" if custom_apps_enabled.get() else "已关闭常用软件授权。")
+a=card(pages[7])
+label(a,"受控鼠标操作",12,INK,True)
+checks.append(toggle(a,"本次允许 Simon 平滑移动、点击与滚动鼠标（你一动鼠标立即急停）",mouse_enabled,grant_mouse))
+label(a,"使用 0~1000 坐标并支持截图叠加坐标网格。自动避开支付/银行、微信/QQ、终端与系统设置窗口。",9,GREEN)
+b=card(pages[7])
+label(b,"自定义常用软件（如画画软件、游戏）",12,INK,True)
+checks.append(toggle(b,"本次允许 Simon 打开或优雅关闭下方列表中的软件",custom_apps_enabled,grant_custom_apps))
+app_list=tk.Listbox(b,width=55,height=5,font=("Microsoft YaHei UI",9),fg=INK,bg="#f6fafb",bd=0,highlightthickness=0)
+app_list.pack(fill="x",pady=6)
+def refresh_custom_apps():
+    app_list.delete(0,"end")
+    for item in cfg["custom_apps"]:
+        flags_txt=("可打开" if item.get("allow_open",True) else "")+(" / " if item.get("allow_open",True) and item.get("allow_close",True) else "")+("可优雅关闭" if item.get("allow_close",True) else "")
+        app_list.insert("end",f"{item['alias']}   [{flags_txt}]   ({Path(item['path']).name})")
+    if svc: svc.custom_apps.configure(cfg["custom_apps"])
+def save_custom_app(alias,path):
+    try:
+        clean_alias,clean_path=validate_custom_app(alias,path)
+    except Denied as exc:
+        msg.set(str(exc))
+        return
+    cfg["custom_apps"]=[x for x in cfg["custom_apps"] if x["alias"].lower()!=clean_alias.lower()]
+    cfg["custom_apps"].append({"alias":clean_alias,"path":clean_path,"allow_open":True,"allow_close":True})
+    persist()
+    refresh_custom_apps()
+    msg.set(f"已添加常用软件：{clean_alias}")
+def add_custom_exe():
+    path=filedialog.askopenfilename(parent=root,title="选择要允许的软件 (.exe)",filetypes=[("Windows 程序","*.exe")])
+    if not path: return
+    alias=simpledialog.askstring("设置软件别名","给 Simon 叫它的名字（例如：画画软件、CSP、原神）：",initialvalue=Path(path).stem,parent=root)
+    if not alias: return
+    save_custom_app(alias,path)
+def add_running_app():
+    items=running_visible_apps()
+    if not items:
+        msg.set("当前没有可添加的运行中软件窗口。")
+        return
+    box=tk.Toplevel(root)
+    box.title("从正在运行的窗口添加")
+    box.transient(root)
+    box.configure(bg=BG,padx=18,pady=16)
+    label(box,"点击一个当前打开的软件，添加到常用列表：",10,INK,True)
+    lb=tk.Listbox(box,width=50,height=min(10,len(items)),font=("Microsoft YaHei UI",9))
+    for lbl,_ in items: lb.insert("end",lbl)
+    lb.pack(fill="both",pady=8)
+    def pick():
+        sel=lb.curselection()
+        if not sel: return
+        _,path=items[sel[0]]
+        box.destroy()
+        alias=simpledialog.askstring("设置软件别名","给 Simon 叫它的名字（例如：画画软件、游戏）：",initialvalue=Path(path).stem,parent=root)
+        if alias: save_custom_app(alias,path)
+    button(row(box),"添加选中软件",pick,True)
+    box.grab_set()
+def remove_custom_app():
+    sel=app_list.curselection()
+    if not sel: return
+    removed=cfg["custom_apps"].pop(sel[0])
+    persist()
+    refresh_custom_apps()
+    msg.set(f"已移除：{removed['alias']}")
+r=row(b)
+button(r,"+ 选程序添加",add_custom_exe,True)
+button(r,"+ 从当前窗口添加",add_running_app)
+button(r,"删除选中",remove_custom_app)
+label(b,"关闭采用优雅关闭信号（有未保存作品会弹出保存提示，不会强杀丢档）。",9,SUB)
+refresh_custom_apps()
+
 def start():
     global svc,seen
     if host.get() not in networks():
@@ -429,6 +510,7 @@ def start():
     try:
         s=Service(host.get(),port=28766 if smoke else 18766,token=cfg["token"])
         s.edge.ask=lambda req:queue.put(("edge",s,req))
+        s.custom_apps.configure(cfg["custom_apps"])
         s.on_capture=lambda:queue.put("captured")
         s.vision=vision_config()
         s.desktop.quality=cfg["quality"]
@@ -518,7 +600,7 @@ Thread(target=run_tray,daemon=True).start()
 if smoke:
     def validate():
         try:
-            for i in range(7):
+            for i in range(8):
                 show(i)
                 root.update_idletasks()
             assert tray.visible
@@ -535,12 +617,16 @@ if smoke:
             import httpx
             with httpx.Client(trust_env=False) as h:
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":1,"method":"tools/list"})
-                assert len(r.json()["result"]["tools"])==13
+                assert len(r.json()["result"]["tools"])==16
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_desktop_screenshot","arguments":{}}})
                 assert r.json()["result"]["isError"]
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write_desktop_file","arguments":{"filename":"hi.txt","content":"hello"}}})
                 assert r.json()["result"]["isError"]
                 r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browser_search","arguments":{"query":"test"}}})
+                assert r.json()["result"]["isError"]
+                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mouse_act","arguments":{"steps":[{"action":"move","x":500,"y":500}]}}})
+                assert r.json()["result"]["isError"]
+                r=h.post(s.url,headers={"Authorization":"Bearer "+s.token},json={"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"list_custom_apps","arguments":{}}})
                 assert r.json()["result"]["isError"]
             stop()
             Path("smoke.txt").write_text(f"PASS {root.winfo_reqwidth()}x{root.winfo_reqheight()} {used}",encoding="utf8")

@@ -7,14 +7,14 @@ import threading
 import time
 
 import mss
-from PIL import Image
+from PIL import Image, ImageDraw
 import psutil
 import win32api
 import win32gui
 import win32process
 import win32ts
 
-VERSION = "1.3.1-proto"
+VERSION = "1.4.0-proto"
 UNAVAILABLE = "桌面不可访问。请检查锁屏、安全桌面或会话断开状态。"
 
 
@@ -72,7 +72,25 @@ def region_box(screen,region):
     return dict(left=screen["left"]+round(w*x),top=screen["top"]+round(h*y),
                 width=round(w*r)-round(w*x),height=round(h*b)-round(h*y))
 
-def grab(number, quality, region="full"):
+def draw_grid(image: Image.Image) -> Image.Image:
+    """Overlay a light 0..1000 coordinate grid to help accurate mouse targeting."""
+    base = image.convert("RGBA")
+    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    w, h = base.size
+    for step in range(100, 1000, 100):
+        x = round(w * step / 1000.0)
+        y = round(h * step / 1000.0)
+        draw.line([(x, 0), (x, h)], fill=(0, 180, 140, 110), width=1)
+        draw.line([(0, y), (w, y)], fill=(0, 180, 140, 110), width=1)
+        draw.rectangle([x + 2, 2, x + 30, 16], fill=(15, 45, 55, 170))
+        draw.text((x + 4, 3), str(step), fill=(255, 255, 255, 230))
+        draw.rectangle([2, y + 2, 30, y + 16], fill=(15, 45, 55, 170))
+        draw.text((4, y + 3), str(step), fill=(255, 255, 255, 230))
+    return Image.alpha_composite(base, overlay).convert("RGB")
+
+
+def grab(number, quality, region="full", grid=False):
     started = time.monotonic()
     with mss.MSS() as sct:
         screens = displays(sct)
@@ -86,6 +104,8 @@ def grab(number, quality, region="full"):
     del raw
     if image.getbbox() is None:
         raise Denied("画面全黑，可能受系统保护，未返回图片。")
+    if grid and region == "full":
+        image = draw_grid(image)
     if quality == 82:
         image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
     buf = BytesIO()
@@ -96,7 +116,7 @@ def grab(number, quality, region="full"):
     if time.monotonic() - started > 5:
         raise Denied("截图耗时过长，已丢弃，请重试。")
     return dict(captured_at=stamp, monitor=number, original_resolution=list(original),
-                resolution=list(image.size),region=region), buf.getvalue()
+                resolution=list(image.size),region=region,grid=bool(grid and region=="full")), buf.getvalue()
 
 
 def active_window():
@@ -146,7 +166,7 @@ class Desktop:
                         monitor_count=count if available and count else None, default_monitor=self.monitor,
                         version=VERSION, last_successful_screenshot=self.last)
 
-    def read(self, kind, monitor=None, region="full"):
+    def read(self, kind, monitor=None, region="full", grid=False):
         with self.guard:
             if not self.allowed[kind]:
                 raise Denied("截图权限已关闭。" if kind == "screen" else "窗口读取权限已关闭。")
@@ -157,7 +177,7 @@ class Desktop:
             if not self.capture_lock.acquire(False):
                 raise Denied("当前有截图请求正在进行，请稍后再试。")
             try:
-                result = grab(self.monitor if monitor is None else monitor, self.quality, region)
+                result = grab(self.monitor if monitor is None else monitor, self.quality, region, grid)
             finally:
                 self.capture_lock.release()
         else:
