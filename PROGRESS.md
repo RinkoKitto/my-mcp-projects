@@ -12,6 +12,10 @@
 
 ## 里程碑记录
 
+### 2026-12-25 · 固定本机局域网 IPv4（解决每日重启断连）
+- 排查发现电脑有线网卡此前为 DHCP 自动分配，每日重启后局域网 IP 变化导致 DesktopConnect 仍绑定失效旧址、手机端报 `Failed to connect`。
+- 已在 Windows 有线网卡（以太网）完成**手动静态 IPv4** 配置并实测 `/health` 返回 `{"ok":true}`，为 DesktopConnect 及后续所有本机局域网 MCP 服务提供固定局域网入口；同步补充进 [desktop-connect/README.md](desktop-connect/README.md) 排障说明（文档已脱敏，不含真实 MAC/私有凭证）。
+
 ### 2026-12-24 · HA Core 2026.12.2 归档智能家居接入历史
 
 - 新增[设备台账和排障记录](home-assistant/README.md)，整理美的云端控制、易微联 MQTT 同步与 Link 远程故障。
