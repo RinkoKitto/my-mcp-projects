@@ -26,9 +26,12 @@ def startup(enabled=None):
             try: return bool(winreg.QueryValueEx(key,"DesktopConnect")[0])
             except FileNotFoundError: return False
         if enabled:
-            args=[sys.executable]
-            if not getattr(sys,"frozen",False):
-                args.append(str(Path(__file__).with_name("app.pyw")))
+            exe = Path(sys.executable)
+            if not getattr(sys, "frozen", False):
+                pyw = exe.with_name("pythonw.exe")
+                args = [str(pyw if pyw.is_file() else exe), str(Path(__file__).with_name("app.pyw"))]
+            else:
+                args = [str(exe)]
             winreg.SetValueEx(key,"DesktopConnect",0,winreg.REG_SZ,subprocess.list2cmdline(args+["--tray"]))
         else:
             try: winreg.DeleteValue(key,"DesktopConnect")

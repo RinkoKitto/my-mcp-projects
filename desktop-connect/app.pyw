@@ -32,8 +32,9 @@ if not smoke:
         sys.exit()
 try:
     cfg=settings.load() if not smoke else dict(token=secrets.token_urlsafe(32),host=LOCAL,monitor=1,quality=95,
-        notify=False,auto=False,vision=False,url="",key="",model="",custom_apps=[])
+        notify=False,auto=False,auto_grant=False,vision=False,url="",key="",model="",custom_apps=[])
     cfg.setdefault("custom_apps",[])
+    cfg.setdefault("auto_grant",False)
 except Exception:
     messagebox.showerror("DesktopConnect","无法解密当前账户的设置，未启动服务。")
     sys.exit(1)
@@ -335,8 +336,9 @@ def flag(k,title):
         persist()
     toggle(a,title,v,save_flag)
 flag("auto","打开应用时启动上次使用的 MCP 服务")
+flag("auto_grant","启动服务时自动开启全部本地权限（截图/窗口/Edge/创作/自主浏览/鼠标/软件）")
 flag("notify","收到远程截图请求后显示托盘通知")
-label(a,"开机启动和自动启动服务均不自动授权截图或窗口读取。",9,SUB)
+label(a,"自动开权仅在本机手动勾选后生效；离开电脑前建议点托盘「暂停全部授权」。",9,SUB)
 b=card(pages[2])
 label(b,"后台运行",11,INK,True)
 label(b,"最小化或关闭窗口会留在托盘。双击托盘图标可以重新打开。",9,SUB)
@@ -529,7 +531,18 @@ def start():
     update_hint()
     start_btn.configure(text="停止服务")
     for c in checks:c.configure(state="normal")
-    msg.set("已启动，请按需勾选本次授权。")
+    if cfg.get("auto_grant") and not smoke:
+        for k in flags:
+            flags[k].set(True)
+            svc.desktop.permit(k,True)
+        edge_enabled.set(True); svc.edge.permit(True)
+        studio_enabled.set(True); svc.studio.permit(True)
+        browser_enabled.set(True); svc.browser.permit(True)
+        mouse_enabled.set(True); svc.mouse.permit(True)
+        custom_apps_enabled.set(True); svc.custom_apps.permit(True)
+        msg.set("已启动并按你的设置自动开启全部本地权限（可随时在托盘暂停）。")
+    else:
+        msg.set("已启动，请按需勾选本次授权。")
 def stop():
     global svc
     if svc:
